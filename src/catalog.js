@@ -1,3 +1,4 @@
+import { printFile } from "./patterns.js";
 import { validateTraits } from "./traits.js";
 import { builds, defaultPreset, sculptSettings } from "./physiques.js";
 import { shadingFor } from "./shading.js";
@@ -154,19 +155,19 @@ export function project(id, blank = false) {
     eyeColor: "",
     lip: m ? naturalLip : "",
     brow: 0,
-    browColor: "",
+    browColor: m ? "hair" : "",
     wear:
       m && blank
         ? {
             InnerBottom:
               m.body === "Male" ? "InnerBottom-Default" : "InnerBottom-001",
-            ...(m.body === "Female" ? { InnerTop: "InnerTop-005" } : {}),
+            InnerTop: m.body === "Male" ? "InnerTop-003" : "InnerTop-005",
             ...starterWear,
           }
         : {},
     locks: {},
     values: {},
-    tints: {},
+    tints: blank && m?.body === "Male" ? { "InnerTop-003.layer": "#ffffff" } : {},
     textures: {},
   };
 }
@@ -189,7 +190,7 @@ export function sculptStarter(id) {
   p.iris = male ? "Rimor" : "Samira";
   p.eyeColor = male ? "#538d88" : "#b36a2a";
   p.tints = {
-    [male ? "InnerTop-003.layer" : "Tops-028.0"]: male ? "#38515b" : "#914659",
+    ...(male ? p.tints : { "Tops-028.0": "#914659" }),
     "Bottoms-118.0": "#31374f",
   };
   return p;
@@ -203,6 +204,11 @@ export function validate(p, lib) {
     p.name.length > 90
   )
     throw Error("Choose a valid .avatar.json character project.");
+  if (p.patterns !== undefined) {
+    if (!p.patterns || typeof p.patterns !== "object" || Array.isArray(p.patterns))
+      throw Error("Invalid project field: patterns");
+    for (const [id, name] of Object.entries(p.patterns)) printFile(id, name);
+  }
   for (const key of ["tints", "textures", "values"])
     if (!p[key] || typeof p[key] !== "object" || Array.isArray(p[key]))
       throw Error("Invalid project field: " + key);

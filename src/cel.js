@@ -9,11 +9,11 @@ export function solarFabric(material) {
     shadingShiftFactor: 1,
     shadingToonyFactor: 1,
     giEqualizationFactor: 0.9,
-    outlineWidthMode: "worldCoordinates",
-    outlineWidthFactor: 0.0008,
+    outlineWidthMode: material.extras?.mazatFabric?.skipOutline ? "none" : "worldCoordinates",
+    outlineWidthFactor: material.extras?.mazatFabric?.skipOutline ? 0 : 0.0008,
     // Exposed reverse faces at folded sleeves use this ink directly.
-    // Keep the warm trim on lower garments and shoes.
-    outlineColorFactor: ["Tops", "Outerwear", "InnerTop", "Onepiece"].includes(
+    // The duty boot's laces need neutral ink against the black tongue.
+    outlineColorFactor: ["Shoes-Duty.0", "AccessoryNeck-Tags.0"].includes(material.extras?.mazatFabric?.key) || ["Tops", "Outerwear", "InnerTop", "Onepiece"].includes(
       material.extras?.mazatFabric?.slot,
     )
       ? [0.012, 0.011, 0.015]

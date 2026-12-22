@@ -1,3 +1,4 @@
+import { libraryUrl } from "./library-url.js";
 import { version as appVersion } from "../package.json" with { type: "json" };
 import { normalizeHair } from "./hair.js";
 import { normalizeOutfit, wardrobeCatalog } from "./wardrobe.js";
@@ -60,7 +61,7 @@ import { readAvatar, packAvatar, projectSource } from "./avatar.js";
 import { editableParts, fromBase64 } from "./compose.js";
 import { preview } from "./preview.js";
 import { libraryBrowser } from "./library.js";
-import { panel, resetSection } from "./controls.js";
+import { clothingView, panel, resetSection } from "./controls.js";
 import { recent, remember, download, encoded, forget } from "./projects.js";
 const icons = {
   Settings,
@@ -239,7 +240,7 @@ function templates(root, full = false) {
   for (const [i, m] of characters.entries()) {
     const item = card(
       m.name,
-      "./library/templates/" + m.id + (full ? "-full" : "") + ".webp",
+      libraryUrl("templates/" + m.id + (full ? "-full" : "") + ".webp"),
       m.background,
       () => openProject(fromTemplate(m.id)),
     );
@@ -287,7 +288,7 @@ function styles() {
         $("starters").append(
           card(
             t(m.body),
-            "./library/models/" + build.toLowerCase() + "-" + id + "-full.webp",
+            libraryUrl("models/" + build.toLowerCase() + "-" + id + "-full.webp"),
             m.background,
             () =>
               openProject({
@@ -398,7 +399,9 @@ const worker = new Worker(new URL("./worker.js", import.meta.url), {
   type: "module",
 });
 async function bytes(file) {
-  const r = await fetch("./library/" + file);
+  const r = await fetch(libraryUrl(file), {
+    cache: file.endsWith(".json") ? "no-cache" : "default",
+  });
   if (!r.ok) throw Error("Missing local library file: " + file);
   return new Uint8Array(await r.arrayBuffer());
 }
@@ -435,9 +438,9 @@ function switching(category) {
   if (changed) animateIn($("controls"));
   if (category !== "Shading")
     viewer.cameraView(
-      ["Face", "Hair"].includes(category) ||
-      (category === "Clothes" && $("controls").dataset.wear === "Hats" && recipe.base !== "import")
-        ? "face" : "full",
+      category === "Clothes" && recipe.base !== "import"
+        ? clothingView($("controls").dataset.wear)
+        : ["Face", "Hair"].includes(category) ? "face" : "full",
     );
 }
 for (const [name, icon] of Object.entries({
@@ -664,6 +667,9 @@ function openProject(p, id = crypto.randomUUID()) {
       "material",
       "hairGroup",
       "groupSlot",
+      "gearColor",
+      "coveringChannel",
+      "eyewearChannel",
       "detail",
     ])
       delete $("controls").dataset[key];

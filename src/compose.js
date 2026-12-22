@@ -11,7 +11,7 @@ import { matchingTemplate } from "./templates.js";
 import { mobileAvatar } from "./mobile.js";
 import { chibi } from "./chibi.js";
 import { materialKeys, normalizeOutfit } from "./wardrobe.js";
-import { dyeRegions } from "./dyes.js";
+import { dyeRegions, printedFabric } from "./dyes.js";
 import { shadingFor, shadeMaterial } from "./shading.js";
 import { decode, encode, convertIndexedToRgb } from "fast-png";
 import {
@@ -23,7 +23,7 @@ import {
 import { celFabric, solarFabric } from "./cel.js";
 import { assemble, shape, refineFace, fitBrows, stream } from "./fit.js";
 import { loadRig, preparedBase } from "./rig.js";
-import { fitWaist } from "./layers.js";
+import { fitArmband, fitCuffs, fitWaist } from "./layers.js";
 import { pieces, dress } from "./pieces.js";
 import { validate, findModel, naturalLip, skinFor } from "./catalog.js";
 
@@ -601,31 +601,25 @@ export async function compose(p, lib, load, beforeSculpt) {
     }
     if (custom) image = fromBase64(custom);
     if (paint) image ??= imageAt(model, i);
+    const garment = key && fitted.garments?.find((row) => row.zone?.key === key);
+    const pattern = garment && !custom && p.patterns?.[garment.id];
+    const printed = pattern && await printedFabric(image, garment, pattern, load);
+    if (printed) image = printed.png;
     const unpainted = image;
     if (paint) {
       if (!image) throw Error("This material needs an embedded PNG.");
       image = dye(
         image,
         paint,
-        imported || custom || fitted.packed || role === "face"
+        imported || custom || printed || fitted.packed || role === "face"
           ? null
           : [p.outfit, p.base, p.iris, p.hair, p.brow, p.tone, i, mode, paint]
               .join("/"),
         mode,
       );
     }
-    if (key && image) {
-      const garment = fitted.garments?.find((row) => row.zone?.key === key);
-      if (garment)
-        image = await dyeRegions(
-          image,
-          garment,
-          p,
-          load,
-          fromBase64,
-          unpainted,
-        );
-    }
+    if (garment && image)
+      image = await dyeRegions(image, garment, p, load, fromBase64, unpainted, printed);
     if (!imported && role === "face" && (p.facePaint || p.facialHair))
       image = markings(image || imageAt(model, i), p, color?.color);
     if (image) changes.set(i, image);
@@ -637,6 +631,10 @@ export async function compose(p, lib, load, beforeSculpt) {
     p.wear?.AccessoryWaist
   )
     fitWaist(model, changes, rig, fitted.waist);
+  if (p.wear?.AccessoryBand === "AccessoryBand-Band" && !imported)
+    fitArmband(model, changes, rig);
+  if (p.wear?.Shoes && p.wear?.Bottoms && !imported)
+    fitCuffs(model, changes, rig);
   if (shading) {
     if (["Hoyo", "Manga"].includes(shading.preset))
       doc.asset.extras = { ...doc.asset.extras, mazatStyle: shading.preset };
@@ -660,13 +658,22 @@ export async function compose(p, lib, load, beforeSculpt) {
     for (const key of bodyKeys) delete shared[key];
     shape(model, shared);
     fitDrape(model, true);
+    // Assembly information stays on the editor model, outside the VRM.
+    for (const row of fitted.garments ?? []) {
+      row.parts.forEach((part, i) => {
+        const mounts = part[rig]?.mounts;
+        if (mounts) (model.mounts ??= {})[row.id + "." + i] = mounts;
+      });
+    }
     if (p.build === "Sculpt") beforeSculpt?.(model);
     sculpt(model, findModel(p.base).body, p.sculpt);
   } else {
     shape(model, p.values);
     if (p.wear?.Bottoms) fitDrape(model, false);
   }
-  if (!imported && enabled(p.hat)) tuckHair(model, p.hat);
+  const hood = ["Outerwear-Ghillie", "Outerwear-Rain"].includes(p.wear?.Outerwear);
+  if (!imported && (hood || enabled(p.hat) || p.comms === "headset"))
+    tuckHair(model, hood ? "shemagh" : p.hat, p.comms, p.optics, p.opticsRaised);
   if (p.build === "Chibi") {
     chibi(model, p.values);
     weld?.();

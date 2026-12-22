@@ -1,8 +1,8 @@
 {
   "cel": {
-    "files": 591,
-    "bytes": 90720212,
-    "sha256": "ff57f2022cadf133a6d568f4fed65e840d45449f3e15726f31f3b8179bf160ba"
+    "files": 588,
+    "bytes": 89353975,
+    "sha256": "bab938d2fd66e72f89d644e7ec2ea005f2d617aea913d68e699022085cba4c3c"
   },
   "features": {
     "files": 18,
@@ -16,8 +16,8 @@
   },
   ".": {
     "files": 1,
-    "bytes": 96657,
-    "sha256": "c03125c39db30771b9416789ab3c582d769fda2c4ec83730d1143913aa5d8efa"
+    "bytes": 98423,
+    "sha256": "7edc22676b0162e57c975c1874c82aaa6178ab508ba3ab13a2d90495ddb04aee"
   },
   "items": {
     "files": 125,
@@ -31,18 +31,23 @@
   },
   "models": {
     "files": 24,
-    "bytes": 735592,
-    "sha256": "9531afb701ff37789485487e97a652efe15a54b0cce19af00c7ee8e3cf17fbce"
+    "bytes": 741832,
+    "sha256": "a0c98b442b5b96594a9fe3d8bd1d9d4e62c18ea2f0cf22ec47912870d4645709"
   },
   "motion": {
     "files": 136,
     "bytes": 11264249,
     "sha256": "75ce70eb55db5db86e66502e97c99a3998dee34648d061fd6af5702c552c596d"
   },
+  "patterns": {
+    "files": 58,
+    "bytes": 8017671,
+    "sha256": "b5e305316248b7b09cd2a89b7e110eb24070e722fa341909ea051c8be888dd0e"
+  },
   "pieces": {
-    "files": 3019,
-    "bytes": 310682641,
-    "sha256": "08ab4cd66cb999235007d803b6f5c8da3a00e34224242c48130a1550c3a71c87"
+    "files": 3263,
+    "bytes": 382597966,
+    "sha256": "72e0ca0d8d857c42bce67f649ce02e976bc1eef2ddb4a3ba33b36505395eb9b9"
   },
   "rigs": {
     "files": 59,

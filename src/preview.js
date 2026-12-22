@@ -93,7 +93,8 @@ export function preview(canvas) {
   function cameraView(type = frame, instant = false) {
     frame = type;
     resize();
-    const y =
+    const pack = type === "pack";
+    const y = pack ? height * (chibi ? 0.568 : 0.685) :
       type === "face"
         ? chibi
           ? 1.035 + earRoom() * 0.5
@@ -101,7 +102,7 @@ export function preview(canvas) {
         : type === "torso"
           ? height * 0.68
           : height * 0.485;
-    const distance =
+    const distance = pack ? height * 1.51 / Math.min(1, camera.aspect) :
       type === "face"
         ? chibi
           ? (1.2 + earRoom() * 2.4) / Math.min(1, camera.aspect / 0.8)
@@ -111,7 +112,9 @@ export function preview(canvas) {
           : height *
             Math.max(2.52, (motion.tpose() ? 2.02 : 1.01) / camera.aspect);
     const target = new T.Vector3(0, y, 0);
-    const to = new T.Vector3(0, y + 0.025, distance);
+    const to = pack
+      ? new T.Vector3(distance * 0.42, y + 0.14, -distance * 0.91)
+      : new T.Vector3(0, y + 0.025, distance);
     if (instant || still()) {
       move = null;
       controls.target.copy(target);
@@ -124,6 +127,8 @@ export function preview(canvas) {
         camera.position.clone().sub(origin),
       );
       const end = new T.Spherical().setFromVector3(to.sub(target));
+      const delta = end.theta - angle.theta;
+      const arc = Math.atan2(Math.sin(delta), Math.cos(delta));
       move = () => {
         const t = still() ? 1 : Math.min(1, (performance.now() - start) / 620);
         const u = t * t * t * (10 + t * (-15 + 6 * t));
@@ -132,7 +137,7 @@ export function preview(canvas) {
           .setFromSphericalCoords(
             T.MathUtils.lerp(angle.radius, end.radius, u),
             T.MathUtils.lerp(angle.phi, end.phi, u),
-            angle.theta * (1 - u),
+            angle.theta + arc * u,
           )
           .add(controls.target);
         if (t >= 1) move = null;

@@ -1,3 +1,5 @@
+import { setPrint, printHats, printFile } from "./patterns.js";
+import { cinchSleeve, overPlate } from "./equipment.js";
 import { bald, defaultScalp } from "./hair.js";
 import { accessories } from "./ornaments.js";
 import { enabled } from "./traits.js";
@@ -22,6 +24,11 @@ export const clothes = {
   Outerwear: "Outerwear",
   Socks: "Socks",
   AccessoryNeck: "Neck",
+  AccessoryShoulder: "Shoulders",
+  AccessorySide: "Side armor",
+  AccessoryBack: "Packs",
+  AccessoryRoll: "Bedroll",
+  AccessoryBand: "Armbands",
   AccessoryArm: "Arms",
   AccessoryWaist: "Belts",
   AccessoryLeg: "Legs",
@@ -39,6 +46,10 @@ export const styles = {
   Hanege: "Flyaways",
   Base: "Scalp",
 };
+const carrier = (id) =>
+  /^(InnerTop|Outerwear)-(Loaded|Plate)Carrier$/.test(id) ||
+  ["Outerwear-Slick", "Outerwear-Police", "Outerwear-ChestRig", "InnerTop-SoftArmor"].includes(id);
+
 export function selectPiece(p, slot, id, catalog = []) {
   const hair = Object.hasOwn(styles, slot),
     group = hair ? "locks" : "wear";
@@ -70,10 +81,18 @@ export function selectPiece(p, slot, id, catalog = []) {
     }
     if (bundled && slot !== "Shoes") set.Shoes = starterWear.Shoes;
   }
+  if (carrier(id)) {
+    const other = slot === "InnerTop" ? "Outerwear" : "InnerTop";
+    if (carrier(set[other])) delete set[other];
+  }
+  if (slot === "AccessoryRoll" && id) set.AccessoryBack ??= "AccessoryBack-Assault";
+  if (slot === "AccessoryBack" && !id) delete set.AccessoryRoll;
   if (id) set[slot] = id;
   else delete set[slot];
   if (!hair) {
     if (!Object.keys(set).length) p.outfit = "none";
+    for (const key of Object.keys(p.patterns ?? {}))
+      if (key !== "hat" && !Object.values(set).includes(key)) setPrint(p, key, null);
     const retained = new Set(
       catalog
         .filter(
@@ -91,6 +110,7 @@ export function selectPiece(p, slot, id, catalog = []) {
             .find((x) => x.id === key)
             ?.parts.map((_, i) => key + "-" + i) || [],
       );
+    const oldFabric = { tints: p.tints, textures: p.textures };
     const old = ids(previous),
       updated = ids(set);
     const first = ["Tio", "Rimor"].includes(p.base) ? 16 : 23;
@@ -105,20 +125,47 @@ export function selectPiece(p, slot, id, catalog = []) {
       });
       p[field] = next;
     }
+    // Both fits share the same atlas. Keep custom dyes and prints when
+    // moving armor to the other side of a jacket or adding pouches.
+    if (carrier(id)) {
+      const prior = Object.values(previous).find(carrier);
+      if (prior && prior !== id && prior.endsWith("Carrier") && id.endsWith("Carrier")) {
+        for (const field of ["tints", "textures"]) {
+          for (const key of retained) {
+            if (!key.startsWith(id + ".")) continue;
+            const value = oldFabric[field][prior + key.slice(id.length)];
+            if (value) p[field][key] = value;
+          }
+        }
+      }
+    }
     if (id && id !== previous[slot])
       Object.assign(p.tints, defaultTints(catalog.find((r) => r.id === id)));
   }
 }
+// A library update can change the vertex count without renaming the file.
+// Reject mismatched bytes before using the catalog offsets for fitting.
+export class PieceMeshError extends Error {
+  constructor(file) {
+    super("The wardrobe mesh does not match the library. Refresh the editor and try again. (" + file + ")");
+    this.file = "pieces/" + file;
+  }
+}
+
 export async function pieces(model, p, rig, load, fabricMap, color) {
   const shaved = p.locks?.AllHair === bald;
   if (shaved && Object.keys(p.locks).length !== 1)
     throw Error("Bald cannot be combined with other hair pieces.");
+  if (p.wear?.AccessoryRoll && !p.wear.AccessoryBack)
+    throw Error("A rolled sleeping mat needs a backpack.");
+  if (carrier(p.wear?.InnerTop) && carrier(p.wear?.Outerwear))
+    throw Error("Choose one armor layer.");
   const names = [
     ...Object.entries(p.wear || {}),
     ...(shaved ? [] : Object.entries(p.locks || {})),
   ];
   const separates = p.outfit === "none" || Object.keys(p.wear || {}).length > 0;
-  const adorn = [p.ears, p.facialHair, p.earrings, p.hat].some(enabled);
+  const adorn = [p.ears, p.facialHair, p.earrings, p.hat, p.comms, p.optics, p.eyewear, p.covering].some(enabled);
   if (!names.length && !separates && !adorn && !shaved && (p.base === "import" || !color)) return {};
   if (p.base === "import")
     throw Error("Studio parts require a fitted starter.");
@@ -173,8 +220,11 @@ export async function pieces(model, p, rig, load, fabricMap, color) {
   const scalp = bounds(model, /_HairBack_/);
   const scale = scalp.max[0] / 0.0961;
   const shift = [0, scalp.max[1] - 1.658 * scale, scalp.min[2] + 0.139 * scale];
-  async function append(mesh, material, { file, n, count, coils }, hair = false, row) {
+  async function append(mesh, material, { file, n, count, coils, antenna }, hair = false, row) {
     const data = await get(file);
+    const indexOffset = n * (hair ? 32 : 56);
+    if (data.byteLength !== indexOffset + count * 2 || count % 3 !== 0)
+      throw new PieceMeshError(file);
     const f = (offset, size) =>
       new Float32Array(data.buffer, data.byteOffset + offset, size);
     const u = (offset, size) =>
@@ -212,7 +262,9 @@ export async function pieces(model, p, rig, load, fabricMap, color) {
           pos[3 * i + k] = pos[3 * i + k] * scale + shift[k];
       }
     } else {
-      index = u(n * 56, count);
+      index = u(indexOffset, count);
+      for (let i = 0; i < count; i++)
+        if (index[i] >= n) throw new PieceMeshError(file);
       const unit = rig === "Rimor" ? 1.17 : 1;
       if (row.id.endsWith("-Pleated") && row.slot !== "Bottoms") {
         const visible = [];
@@ -236,24 +288,32 @@ export async function pieces(model, p, rig, load, fabricMap, color) {
         unit,
         p.wear.Outerwear === "Outerwear-Initial_010",
       );
+      pos = fitCarrier(pos, row, p.wear, unit, antenna);
+      if (row.id === "AccessoryNeck-Tags" && carrier(p.wear.Outerwear))
+        pos = overPlate(pos, unit);
+      if (p.wear.AccessoryBand && ["Tops", "Outerwear", "Onepiece", "InnerTop"].includes(row.slot) && !carrier(row.id))
+        pos = cinchSleeve(pos, unit);
       j = u(n * 32, 4 * n);
       w = f(40 * n, 4 * n);
+      // The cropped and full-length trouser blocks have inward winding.
+      // The fabric is double-sided but the MToon outline uses back faces.
+      const trousers = /^Bottoms-(00[1-4]|153|Initial_010)$/.test(row.id);
+      if (trousers || row.id === "Outerwear-Initial_010") {
+        index = index.slice();
+        for (let k = 0; k < index.length; k += 3)
+          [index[k + 1], index[k + 2]] = [index[k + 2], index[k + 1]];
+        normal = normal.map((v) => -v);
+      }
       if (row.id === "Outerwear-Initial_010") {
         j = j.slice();
         w = w.slice();
         const names = doc.skins[node("Body").skin].joints.map(
           (k) => doc.nodes[k].name,
         );
-        // This sheet is authored inside-out. Match winding and normals
-        // before applying the new outward normals for the MToon outline.
-        index = index.slice();
-        for (let k = 0; k < index.length; k += 3)
-          [index[k + 1], index[k + 2]] = [index[k + 2], index[k + 1]];
-        normal = normal.map((v) => -v);
         drapePoncho(pos, normal, uv, w, j, names, unit);
       }
       if (
-        (row.slot === "Tops" && (n === 739 || n === 5035)) ||
+        (row.slot === "Tops" && (n === 739 || n === 5035 || ["Tops-Field", "Tops-Aloha", "Tops-Baby"].includes(row.id))) ||
         row.id === "Onepiece-a5920488d270de9b" ||
         row.id === "InnerTop-Initial_010"
       ) {
@@ -265,7 +325,8 @@ export async function pieces(model, p, rig, load, fabricMap, color) {
         );
         pos = pos.slice();
         w = w.slice();
-        easeSleeve(pos, w, j, names, unit, n === 5035);
+        const shortTee = ["Tops-Baby", "Tops-Initial_1001", "Tops-Initial_1003"].includes(row.id);
+        easeSleeve(pos, w, j, names, unit, n === 5035, shortTee);
       }
     }
     mesh.primitives.push({
@@ -328,6 +389,12 @@ export async function pieces(model, p, rig, load, fabricMap, color) {
           row.id === "Bottoms-131"
         )
           fabricInfo.cuffs = true;
+        // The fitted sleeve can fold over at the armpit. Rendering the
+        // inverted hull there inks an entire triangle across the sleeve.
+        if (row.sleeveEase) fabricInfo.sleeveEase = row.sleeveEase;
+        if (row.skipOutline || ["Tops-Initial_040", "Tops-Field", "Tops-OCP", "Tops-Uniform", "Tops-Rolled", "Tops-Shell", "Tops-Fleece", "Onepiece-Aviator"].includes(row.id) ||
+            (row.slot === "Tops" && carrier(p.wear.InnerTop)))
+          fabricInfo.skipOutline = true;
         m.name = clothes[row.slot] + " · " + fabricInfo.label + " _CLOTH";
         m.extras = { ...m.extras, mazatFabric: fabricInfo };
         m.doubleSided = true;
@@ -390,7 +457,9 @@ export async function pieces(model, p, rig, load, fabricMap, color) {
             belt: row.slot === "AccessoryWaist",
             file:
               part[rig].file +
-              (p.wear.Outerwear === "Outerwear-Initial_010" ? "/cape" : ""),
+              (p.wear.Outerwear === "Outerwear-Initial_010" ? "/cape" : "") +
+              (carrier(p.wear.InnerTop) ? "/" + p.wear.InnerTop : "") +
+              (carrier(p.wear.Outerwear) ? "/armor" : ""),
           });
       }
     if (tank?.shell) {
@@ -494,6 +563,11 @@ export async function pieces(model, p, rig, load, fabricMap, color) {
       scalp,
       accessor,
       textures: maps,
+      hatPrint: printHats.includes(p.hat) && p.patterns?.hat
+        ? decode(await load(printFile("hat", p.patterns.hat))).data
+        : p.hat === "patrol" ? decode(await load("patterns/hat/patrol.png")).data : null,
+      capMark: ["patrol", "fieldcap"].includes(p.hat)
+        ? decode(await load("patterns/hat/fawn.png")).data : null,
       p,
       rig,
       color,
@@ -644,6 +718,90 @@ export async function dress(
   }
 }
 
+// Work in the common bind frame so the fitted result also travels with
+// exports. The inner cut sits tight against the back and the side plates.
+// Ease the surrounding jacket only in the occupied part of the torso.
+function fitCarrier(source, row, wear, unit, antenna) {
+  const inner = carrier(wear.InnerTop) && (wear.Tops || wear.Onepiece);
+  const shell = row.id === wear.InnerTop;
+  const cover = row.slot === "Tops" || row.slot === "Onepiece";
+  const underArmor = carrier(wear.Outerwear) && cover;
+  if (!underArmor && (!inner || (!shell && !cover))) return source;
+  const loaded = wear.InnerTop === "InnerTop-LoadedCarrier";
+  const soft = wear.InnerTop === "InnerTop-SoftArmor";
+  const open = ["Tops-Field", "Tops-Aloha", "Tops-153c3ae7055ec2e0"].includes(wear.Tops);
+  const ease = soft ? 0.42 : 1;
+  const out = source.slice();
+  const ramp = (v, a, b) => {
+    const t = Math.min(1, Math.max(0, (v - a) / (b - a)));
+    return t * t * (3 - 2 * t);
+  };
+  const scale = 0.001 * unit;
+  for (let i = 0; i < out.length; i += 3) {
+    const x = source[i] / scale,
+      a = Math.abs(x),
+      y = source[i + 1] / scale,
+      z = source[i + 2] / scale;
+    if (underArmor) {
+      // Ease loose shirts inward only beneath the plates and side band.
+      // The free hem, neckline, and sleeve joints keep their original fit.
+      const band = ramp(y, 894, 960) * ramp(y, 1120, 1060);
+      const panel = ramp(y, 890, 945) * ramp(y, 1220, 1170) * ramp(a, 142, 82);
+      const side = band * ramp(a, 192, 145);
+      out[i] *= 1 - 0.075 * side;
+      out[i + 2] *= 1 - 0.09 * Math.max(panel, side);
+      if (["Outerwear-Police", "Outerwear-Slick", "Outerwear-ChestRig"].includes(wear.Outerwear)) {
+        // Seat the sleeve seam below the narrow strap and tuck the placket
+        // underneath the fitted hem, leaving the collar and tail loose.
+        const shoulder = ramp(a, 28, 62) * ramp(a, 141, 100) * ramp(y, 1160, 1230);
+        out[i + 1] -= scale * 9 * shoulder;
+        out[i + 2] *= 1 - 0.13 * shoulder;
+        if (z > 0) out[i + 2] *= 1 - 0.10 * ramp(a, 99, 44) * ramp(y, 902, 939) * ramp(y, 1030, 980);
+      }
+      continue;
+    }
+    if (shell) {
+      // Compress the soft panels under closed shirts. Keep the full
+      // center panel visible in the opening of the field shirt and jacket.
+      if (soft && !open) {
+        out[i] *= 0.80;
+        out[i + 1] -= 35 * scale * ramp(y, 1140, 1280);
+        out[i + 2] *= (z > 0 ? 0.55 : 0.53) - 0.11 * ramp(a, 62, 116);
+        continue;
+      }
+      if (soft) {
+        // Leave the exposed center at its natural depth inside an open jacket.
+        out[i] *= 1 - 0.16 * ramp(a, 66, 140);
+        out[i + 1] -= 18 * scale * ramp(y, 1180, 1280);
+        out[i + 2] *= z > 0 ? 1.045 - 0.23 * ramp(a, 54, 110) : 0.71;
+        continue;
+      }
+      out[i] *= 1 - 0.21 * ramp(a, 80, 162);
+      out[i + 1] -= 20 * scale * ramp(y, 1180, 1280);
+      // Stow the projecting tip of the antenna inside the jacket.
+      if (antenna && i >= 3 * antenna[0] && i < 3 * antenna[1])
+        out[i + 1] = scale * (1148 + 0.16 * (y - 1148));
+      out[i + 2] *= z > 0 ? 0.93 - 0.18 * ramp(a, 70, 121) : 0.67;
+      continue;
+    }
+    if (y < 730 || a > 230) continue;
+    const trunk = ramp(y, 730, 972) * ramp(a, 214, 100);
+    const belt = trunk * ramp(y, 1260, 1090);
+    const chest = trunk * ramp(y, 1290, 1180);
+    const front = ramp(z, 0, 69);
+    const rear = ramp(-z, 5, 65);
+    const strap =
+      trunk * ramp(a, 30, 72) * ramp(a, 164, 118) * ramp(y, 1160, 1270);
+    out[i] += ease * scale * Math.sign(x) * ramp(a, 0, 115) * (28 * belt + 10 * chest);
+    out[i + 1] += ease * scale * 26 * strap;
+    out[i + 2] +=
+      ease * scale *
+      (front * (chest * 45 + belt * (loaded ? 50 : 9) + 35 * strap) -
+        rear * (chest * 37 + strap * 28));
+  }
+  return out;
+}
+
 // The stock poncho has a discontinuity from thumb to thigh across a
 // single face. Bind its continuous UV rings to chest, hips and upper arms.
 function drapePoncho(pos, normal, uv, weights, joints, names, unit) {
@@ -673,17 +831,22 @@ function drapePoncho(pos, normal, uv, weights, joints, names, unit) {
     const angle = unit > 1 ? 1.16 : 1.32;
     const c = 1 - arm * (1 - Math.cos(angle)),
       s = arm * Math.sin(angle);
-    const x = (0.213 + 0.115 * drop) * Math.sin(a) - 0.11;
+    // Gather the loose front/back around the waist, preserving room
+    // at the arm openings. Let the vertical folds deepen toward the hem.
+    const free = 1 - ramp((Math.sin(a) - 0.58) / 0.4);
+    const waist = ramp((drop - 0.22) / 0.34) * (1 - ramp((drop - 0.64) / 0.39));
+    const fold = 0.012 * Math.sin(10 * a + side * 0.4) * ramp(drop) * free;
+    const x = (0.209 + 0.093 * drop - free * waist * 0.04 + fold) * Math.sin(a) - 0.11;
     const y = 1.224 - 0.395 * drop - 1.232;
     const r = c * c + s * s;
     const point = [
       side * (0.11 + (c * x - s * y) / r),
       1.232 + (s * x + c * y) / r,
-      (0.161 + 0.054 * drop) * Math.cos(a) + 0.006,
+      (0.158 + 0.028 * drop - free * waist * 0.031 + fold) * Math.cos(a) + 0.006,
     ];
     // Use the inverse-transpose normal of the same drape. The original
     // sleeve normals point across the new folds and leave dark triangles.
-    const nx = Math.sin(a) * 0.69,
+    const nx = Math.sin(a) * 0.69 - 0.44 * Math.cos(a) * Math.cos(10 * a + side * 0.4) * ramp(drop) * free,
       ny = 0.16;
     const n = [side * (c * nx - s * ny), s * nx + c * ny, Math.cos(a)];
     for (let k = 0; k < 3; k++) {
@@ -697,12 +860,23 @@ function drapePoncho(pos, normal, uv, weights, joints, names, unit) {
   }
 }
 
-function easeSleeve(pos, weights, joints, names, unit, fitted) {
+function easeSleeve(pos, weights, joints, names, unit, fitted, shortTee) {
   for (let i = 0; i < pos.length / 3; i++) {
     const x = Math.abs(pos[3 * i]) / unit,
       y = pos[3 * i + 1] / unit,
       z = pos[3 * i + 2] / unit;
-    if (x < 0.065 || x > 0.275 || y < 1.01 || y > 1.31 || z < 0) continue;
+    if (x < 0.065 || x > 0.275 || y < 1.01 || y > 1.31) continue;
+    // A lowered arm compresses both faces of a close-cut sleeve into
+    // the torso. Add clearance on either side of the fold in bind space.
+    if (shortTee) {
+      const along = fitted ? (x - 0.17) / 0.064 : (x - 0.148) / 0.055;
+      const seam = Math.exp(-(along ** 2) - ((y - 1.175) / 0.061) ** 2);
+      const clearance = 0.014 +
+        (fitted ? 0.009 * Math.min(1, Math.max(0, z / 0.018)) : 0);
+      if (fitted) pos[3 * i + 1] -= unit * seam * 0.005;
+      pos[3 * i + 2] += unit * clearance * seam * Math.tanh((z + 0.018) / 0.026);
+    }
+    if (z < 0) continue;
     const ease = Math.exp(
       -(((x - (fitted ? 0.131 : 0.166)) / 0.052) ** 2) -
         ((y - (fitted ? 1.165 : 1.158)) / 0.061) ** 2 -
@@ -739,7 +913,7 @@ function fitCut(source, row, unit, underCape) {
   const shorts =
     row.slot === "Bottoms" &&
     (/short|cutoff/i.test(cutName(row)) || row.id === "Bottoms-131");
-  const belt = row.slot === "AccessoryWaist",
+  const belt = row.id === "Bottoms-d273f9f381ebe19d",
     poncho = row.id === "Outerwear-Initial_010";
   if (!skirt && !shorts && !poncho && !belt && !sleeve) return source;
   const pos = source.slice();

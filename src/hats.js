@@ -1,13 +1,39 @@
 // Dimensions in millimetres on a 96 mm half-width head. All the hardware
 // uses the same skinned draw call and MToon palette as the crown.
+// The transparent riot shield has its own draw call.
+import { hatPalette } from "./patterns.js";
+import { fieldHats, fieldPrint } from "./field-hats.js";
 import { Vector3 } from "three";
 import { bounds, stream, syncBounds } from "./fit.js";
-import { hatDefaults, traits } from "./traits.js";
+import { makeFaceGear } from "./face-gear.js";
+import { makeGear } from "./gear.js";
+import { enabled, commsFor, hatDefaults, traits } from "./traits.js";
 
 const { sin, cos, PI, abs, max, min, hypot } = Math;
 const tau = 2 * PI;
 const V = (x, y, z) => new Vector3(x, y, z);
 const dome = (a, y, r, d = r * 1.12) => V(r * sin(a), y, d * cos(a));
+// The helmet sweeps down past the temples but clears the headset.
+const shells = new Set([
+  "ach",
+  "highcut",
+  "maritime",
+  "covered",
+  "flight",
+  "riot",
+]);
+function helmetEdge(a, hat) {
+  if (hat === "highcut" || hat === "maritime") {
+    const height = hat === "highcut" ? 46 : 61;
+    return -30 - 23 * (1 - cos(a)) + height * sin(a) ** 6;
+  }
+  if (hat === "flight" || hat === "riot") {
+    return -27 - 70 * min(1, max(0, (0.88 - cos(a)) / 0.76));
+  }
+  const c = cos(a);
+  const t = min(1, max(0, (0.72 - c) / 0.39));
+  return -32 - (1 - c) * 10 - t * t * (3 - 2 * t) * 23 - max(0, -c) * 10;
+}
 function frame(scalp, hat) {
   const unit = scalp.max[0] / 96.1;
   const y = scalp.max[1] - unit * (hat === "beanie" ? 82 : 72);
@@ -19,10 +45,14 @@ function frame(scalp, hat) {
 // Press hair into the lining only near the crown. Below the band, let
 // bangs and tails ease back out to the authored silhouette. Work after
 // the hair sliders and before the Chibi transform, in the hat's frame.
-export function tuckHair(model, hat) {
+export function tuckHair(model, hat, comms, optics, raised) {
   const { doc } = model;
   const { unit, y, z, tilt } = frame(bounds(model, /_HairBack_/), hat);
   const hair = doc.nodes.find((n) => n.name === "Hair" && n.mesh != null);
+  if (!hair) return; // A bald character may have no Hair node beneath a hood.
+  const earPads =
+    comms === "headset" ||
+    ["highcut", "covered", "flight", "riot"].includes(hat);
   const seen = new Set();
   for (const q of doc.meshes[hair.mesh].primitives) {
     const id = q.attributes.POSITION;
@@ -33,11 +63,31 @@ export function tuckHair(model, hat) {
       const x = pos[i] / unit,
         d = (pos[i + 2] - z) / unit;
       let h = (pos[i + 1] - y) / unit - tilt * d;
-      if (h < -70) continue;
+      let bottom = shells.has(hat)
+        ? helmetEdge(Math.atan2(x, d), hat) - 75
+        : -70;
+      // Tuck locks beneath the ear seals, easing out behind the cup.
+      const side = min(1, max(0, (abs(Math.atan2(x, d)) - 0.62) / 0.48));
+      if (earPads) bottom = min(bottom, -85 - 101 * side);
+      if (hat === "shemagh") bottom = -136 - 120 * side;
+      if (optics === "goggles" && !raised) bottom = min(bottom, -150);
+      if (h < bottom) continue;
       if (h > 45) h = 45 + 39 * Math.tanh((h - 45) / 39);
-      const t = max(0, min(1, (h + 70) / 64));
+      // Leave the fringe free and compress just the strip under the headband.
+      if (!enabled(hat) && comms === "headset") {
+        const weight = min(1, max(0, (40 - abs(d + 9)) / 26));
+        const ceiling = 77 - 0.0048 * x * x;
+        h -= weight * max(0, h - ceiling);
+      }
+      const t = max(0, min(1, (h - bottom) / 64));
       const edge = Math.sqrt(1 - (max(h - 6, 0) / 95) ** 2);
-      const norm = hypot(x / 109, d / 122);
+      const seal = earPads
+        ? min(1, max(0, (0.91 - abs(Math.atan2(d, abs(x)))) / 0.43))
+        : 0;
+      const norm = hypot(
+        x / (109 - 16 * seal),
+        d / (optics === "goggles" && !raised ? 108 : 122),
+      );
       const k = norm <= edge ? 1 : 1 - t * t * (3 - 2 * t) * (1 - edge / norm);
       pos[i] = x * k * unit;
       pos[i + 1] = y + (h + tilt * d * k) * unit;
@@ -67,10 +117,32 @@ function knit(x, y) {
   );
 }
 
-export function makeHat(p, scalp, surface, material, flush) {
+// The crown is mirrored. Give the cloth between the brow and the side
+// rail half the map width, with extra rows for the painted reflections.
+function helmetCover(u, v) {
+  const y = (v - 0.28) / 0.69;
+  if (y > 0.796) return 0.87;
+  if (y > 0.777) return 0.54;
+  if (y > 0.706) return 0.73;
+  if (y > 0.69) return 0.88;
+  if (y > 0.675) return 0.58;
+  const seam = min(abs(u - 0.209), abs(u - 0.882));
+  if (seam < 0.004) return 0.72;
+  if (seam < 0.01) return 1.07;
+  if (u < 0.25 || u > 0.75 || y < 0.16 || y > 0.5) return 1;
+  const x = u - 0.434;
+  const gleam = y - 0.331 + x * 0.26 - 0.45 * x * x;
+  const edge = min(
+    hypot(x * 0.33, gleam * (1 + 1.65 * x)) - 0.049,
+    hypot((x - 0.19) * 0.86, gleam) - 0.023,
+  );
+  return 1 + 0.24 * min(1, max(0, 0.5 - edge * 460));
+}
+
+export function makeHat(p, scalp, surface, material, flush, hatPrint, capMark) {
   const hat = p.hat;
   const { unit, y, z, tilt } = frame(scalp, hat);
-  const colors = { ...hatDefaults[hat], ...p.hatColors };
+  const colors = { ...hatPalette(p, hatDefaults[hat]), ...p.hatColors };
   function tone(hex, k) {
     return hex
       .match(/\w\w/g)
@@ -80,22 +152,11 @@ export function makeHat(p, scalp, surface, material, flush) {
     [1, 0.67, 1.22, 0.4].map((k) => tone(c, k)),
   );
   palette.push([255, 244, 206], [51, 33, 42], [255, 255, 246], [112, 65, 50]);
-  const knitted = hat === "beanie";
-  const mat = material(
-    "Mazat · " + traits.hat[hat],
-    0.00048,
-    [0.62, 0.56, 0.68],
-    (u, v) =>
-      knitted && v >= 0.25
-        ? v < 0.53
-          ? tone(
-              colors.primary,
-              1 + 0.25 * (knit((u - 0.02) / 0.96, (v - 0.27) / 0.24) - 1),
-            )
-          : tone(colors.secondary, knit((u - 0.02) / 0.96, (v - 0.56) / 0.42))
-        : palette[Math.floor(u * 4) + 4 * Math.floor(v * (knitted ? 16 : 4))],
-    knitted ? 256 : 64,
-  );
+  const inks = [null, colors.primary, colors.secondary, colors.tertiary];
+  const printed = ["covered", "boonie", "shemagh"].includes(hat);
+  const textured =
+    printed || capMark || hat === "beanie" || hat === "watch" || shells.has(hat);
+  let rows = 4;
   // Palette rows: cloth, contrasting band, trim, neutral details.
   const main = 0,
     shade = 1,
@@ -123,7 +184,7 @@ export function makeHat(p, scalp, surface, material, flush) {
         return [
           point,
           ((col % 4) + 0.5) / 4,
-          (Math.floor(col / 4) + 0.5) / (knitted ? 16 : 4),
+          (Math.floor(col / 4) + 0.5) / rows,
         ];
       },
       flip,
@@ -295,7 +356,7 @@ export function makeHat(p, scalp, surface, material, flush) {
     };
     patch(32, 4, deep, (u, v) => pt(u, v, -4));
     patch(32, 1, gold, (u, v) => pt(u, 1, -4 + v * 4));
-    patch(32, 4, band, (u, v) => pt(u, v, 0), true);
+    patch(32, 4, hat === "patrol" ? (u,v) => [0.22+0.55*u,0.60+0.29*v] : band, (u, v) => pt(u, v, 0), true);
     patch(32, 1, light, (u, v) => pt(u, 0.87 + 0.024 * v, 0.45), true);
   }
   function banded(r = 119) {
@@ -307,6 +368,326 @@ export function makeHat(p, scalp, surface, material, flush) {
       [24, r, gold],
       [25, r - 1, deep],
     ]);
+  }
+  // Each mounting plate follows its own local surface. Separate walls,
+  // chamfers and face keep the stamped edges sharp under toon lighting.
+  function plate(map, x, y, w, h, z, depth, cut, col, edge, wall = 9) {
+    const b = min(1.6, depth / 3, cut / 2);
+    const pt = (i, inset, d) => {
+      const sx = i < 2 || i > 5 ? 1 : -1,
+        sy = i < 4 ? 1 : -1;
+      const side = i % 4 === 0 || i % 4 === 3;
+      const dx = w / 2 - inset - (side ? 0 : cut - inset * 0.5);
+      const dy = h / 2 - inset - (side ? cut - inset * 0.5 : 0);
+      return map(x + sx * dx, y + sy * dy, z + d);
+    };
+    patch(8, 1, wall, (_, v, i) => pt(i, 0, (depth - b) * v), false, true);
+    patch(
+      8,
+      1,
+      edge,
+      (_, v, i) => pt(i, b * v, depth - b * (1 - v)),
+      false,
+      true,
+    );
+    patch(3, 1, col, (_, v, i) => pt(v ? 3 - i : i + 4, b, depth));
+    patch(3, 1, wall, (_, v, i) => pt(v ? 3 - i : i + 4, 0, 0), true);
+  }
+  if (enabled(p.covering) || enabled(p.eyewear))
+    makeFaceGear({p,patch,bead,cord,plate,material,flush,tilt,offset:hat==="beanie"?10:0});
+  if (enabled(p.optics) || enabled(p.comms))
+    makeGear({ p, patch, bead, cord, plate, material, flush });
+  if (!enabled(hat)) return;
+  rows = textured ? 16 : 4;
+  const mat = material(
+    "Mazat · " + traits.hat[hat],
+    0.00048,
+    [0.62, 0.56, 0.68],
+    (u, v) => {
+      if (!textured || v < 0.25)
+        return palette[Math.floor(u * 4) + 4 * Math.floor(v * rows)];
+      // Pack the square patch into the strip above the patrol print.
+      if (capMark && v < 0.5) {
+        const x = Math.floor(u * 512) - 192;
+        const y = Math.floor(v * 512) - 128;
+        const mark = x >= 0 && x < 128 ? capMark[128*y + x] / 255 : 0;
+        const pile = (Math.sin(x*34 + y*y*3) + Math.cos(y*17 - x*x)) * 0.047;
+        return palette[7].map((c,i) => c*(1+pile)*(1-mark) + (palette[2][i]*.65+82)*mark);
+      }
+      if (hatPrint) {
+        const code = hatPrint[Math.floor(v * 512) * 512 + Math.floor(u * 512)];
+        const channel = inks[code & 3];
+        return tone(channel, (code >> 2) / 40 * (hat === "covered" && v > 0.774 ? 0.82 : 1));
+      }
+      if (printed) return fieldPrint(hat, u, v, colors, tone);
+      if (shells.has(hat)) return tone(colors.primary, helmetCover(u, v));
+      return v < 0.53
+        ? tone(
+            colors.primary,
+            1 + 0.25 * (knit((u - 0.02) / 0.96, (v - 0.27) / 0.24) - 1),
+          )
+        : tone(colors.secondary, knit((u - 0.02) / 0.96, (v - 0.56) / 0.42));
+    },
+    hat === "shemagh" ? 1024 : shells.has(hat) || printed || capMark ? 512 : textured ? 256 : 64,
+  );
+  if (shells.has(hat)) {
+    const steel = 8,
+      recess = 9,
+      bevel = 10,
+      black = 11;
+    const n = steps + 16;
+    const shell = (a, h, offset = 0) => {
+      const radius = Math.sqrt(max(0, 1 - (max(0, h) / 101) ** 2));
+      const r = 119 * radius + offset;
+      return dome(a, h, r, r + 13 * radius);
+    };
+    // Flared skirt with a short brow lip and a rolled, rubber-lined binding.
+    const skirt = (a, h, offset = 0) => {
+      const t = min(1, max(0, h / helmetEdge(a, hat)));
+      const point = shell(a, h, offset + 3 * t * t);
+      point.z += t ** 3 * max(0, cos(a)) ** 5 * 10;
+      return point;
+    };
+    // The middle three crown strips hold the two highlights. Only the
+    // skirt needs the band offset.
+    const heights = [
+      1, 0.93, 0.86, 0.79, 0.72, 0.65, 0.61, 0.57, 0.54, 0.51, 0.4, 0.29, 0.18,
+      0.144, 0.108, 0.072, 0.036, 0,
+    ];
+    patch(
+      n,
+      17,
+      (u, v, i, j) => {
+        const h = heights[j];
+        const x = abs(u - 0.5) * 2;
+        const bias = max(0, min(1, (9 - j) / 4, j));
+        const horizontal =
+          x < 0.25 ? x : x < 0.5 ? 2 * x - 0.25 : 0.5 + 0.5 * x;
+        return [horizontal, 0.28 + 0.69 * (h - bias * 0.068 * cos(PI * x))];
+      },
+      (u, v, i, j) => {
+        const a = tau * (u - 0.5);
+        return j < 5
+          ? skirt(a, helmetEdge(a, hat) * (1 - j / 5))
+          : shell(a, 101 * sin(((j - 5) * PI) / 24));
+      },
+    );
+    const lip = [
+      [0, -16],
+      [-3, -2, recess],
+      [-2, 3, deep],
+      [1, 5, band],
+      [6, 5, shade],
+      [8, 4, glint],
+      [9, -1, main],
+    ];
+    for (let i = 1; i < lip.length; i++)
+      ring(
+        lip[i][2],
+        (a, v) => {
+          const [h, r] = lip[i - 1 + v];
+          return skirt(a, helmetEdge(a, hat) + h, r);
+        },
+        n,
+      );
+    if (hat === "flight" || hat === "riot") {
+      fieldHats({
+        hat,
+        chibi: p.build === "Chibi",
+        steps,
+        patch,
+        bead,
+        cord,
+        plate,
+        material,
+        flush,
+        mat,
+      });
+      return;
+    }
+    const high = hat === "highcut" || hat === "maritime";
+    if (high || hat === "covered") {
+      // Hook-and-loop panels on both sides of the shell.
+      for (const side of [-1, 1]) {
+        const panel = (u, v, offset) => {
+          const a =
+            (side * PI) / 2 + (u - 0.5) * (hat === "maritime" ? 1.35 : 1.12);
+          const h = (high ? 35 : 20) + v * 32 - 6 * abs(u - 0.5);
+          return shell(a, h, offset);
+        };
+        patch(20, 5, deep, (u, v) => panel(u, v, 1.8));
+        patch(20, 5, band, (u, v) =>
+          panel(0.022 + 0.956 * u, 0.085 + 0.83 * v, 2.7),
+        );
+        for (let i = 0; i < 3; i++)
+          patch(2, 5, shade, (u, v) =>
+            panel(0.29 + i * 0.2 + 0.014 * u, 0.1 + 0.8 * v, 3.3),
+          );
+      }
+    }
+    // Three-point brow shroud and folding hinge.
+    const bridge = (x, y, z) => V(x, y, 135 - 0.36 * y + z);
+    const shroud = (x, y, z) => bridge(x * (1.2 - y * 0.0105), y, z);
+    plate(shroud, 0, 28, 62, 76, -18, 21, 10, steel, bevel);
+    plate(bridge, 0, 25, 40, 51, 2, 8, 6, black, bevel);
+    plate(bridge, 0, 22, 24, 33, 9, 5, 3, bevel, steel);
+    plate(bridge, 0, 23, 16, 21, 13, 2, 2, black, recess);
+    plate(bridge, 0, 50, 48, 16, 0, 20, 3, steel, bevel);
+    plate(bridge, 0, 50, 18, 4, 19, 2, 1, light, shade);
+    const rear = (x, y, z) => V(-x, y, -z);
+    plate(rear, 0, -4, 94, 52, 115, 25, 8, band, light, deep);
+    plate(rear, 0, 4, 92, 26, 139, 5, 5, shade, main, band);
+    for (const s of [-1, 1]) {
+      plate(rear, s * 26, -4, 15, 54, 136, 11, 3, steel, bevel);
+      plate(rear, s * 26, -11, 19, 16, 146, 5, 2, light, shade);
+      plate(bridge, s * 15, 48, 8, 19, 18, 4, 2, bevel, steel);
+      plate(bridge, s * 27, 0, 7, 7, 2, 4, 2, light, shade);
+      const side = (x, y, z) => {
+        const a = (s * PI) / 2 + x / 120;
+        return skirt(a, y, z);
+      };
+      // Rail with vent slots and two captive fasteners.
+      const rail = (x, y, z) =>
+        side(
+          x,
+          y +
+            (high
+              ? (hat === "maritime" ? 28 : 16) - 36 * (x / 74) ** 2
+              : -18 * (x / 74) ** 4),
+          z,
+        );
+      // Sample the entire rail along the skirt. A single flat plate would
+      // cut through the helmet between the bolts.
+      const track = (u, v, z) => {
+        const x = (u - 0.5) * 148;
+        const width = 14.5 - max(0, abs(x) - 65);
+        return rail(x, -4 + (2 * v - 1) * width, z);
+      };
+      patch(16, 2, steel, (u, v) => track(u, v, 10));
+      for (const end of [0, 1]) {
+        patch(
+          16,
+          1,
+          end ? bevel : recess,
+          (u, v) => track(u, end, -2 + v * 12),
+          !!end,
+        );
+        patch(2, 1, bevel, (u, v) => track(end, u, -2 + v * 12), !end);
+      }
+      for (let j = -2; j <= 2; j++)
+        plate(rail, j * 18, -4, 12, 10, 9, 3, 2, black, light);
+      for (const x of [-58, 58])
+        plate(rail, x, -4, 11, 11, 9, 6, 3, shade, main);
+      if (hat === "maritime") {
+        // Leave the high arch open and retain the shroud with shock cord.
+        cord(
+          (t) =>
+            shell(s * (0.22 + t * 0.81), 13 + 12 * sin(t * PI) - 20 * t, 7),
+          2.3,
+          black,
+        );
+        bead(shell(s * 0.94, -1, 9), 5, 5, 5, steel);
+      }
+      if (commsFor(p) !== "headset") continue;
+      // The cups lean in below the ear. Keep a soft radius on the padded
+      // seal and a narrower, raised edge around the hard outer shell.
+      const ear = (x, y, z) =>
+        V(
+          s * (z + 0.17 * min(0, y)),
+          y - (high ? 71 : 88),
+          -s * x - 9 + y * 0.14,
+        );
+      const cup = (col, rows) =>
+        patch(
+          p.build === "PS2" ? 16 : 32,
+          rows.length - 1,
+          col,
+          (u, v, i, j) => {
+            const [depth, radius, height] = rows[j];
+            const a = tau * u;
+            const y = height * sin(a);
+            return ear(radius * cos(a) * (1 - 0.004 * y), y, depth);
+          },
+          false,
+          true,
+        );
+      cup(black, [
+        [86, 0, 0],
+        [86, 24, 32],
+        [91, 32, 41],
+        [99, 36, 45],
+      ]);
+      cup(recess, [
+        [99, 36, 45],
+        [108, 36, 45],
+        [114, 33, 42],
+        [116, 29, 38],
+      ]);
+      cup(steel, [
+        [116, 29, 38],
+        [118, 34, 43],
+        [123, 33, 42],
+      ]);
+      cup(band, [
+        [123, 33, 42],
+        [127, 31, 40],
+        [131, 26, 34],
+      ]);
+      cup(light, [
+        [131, 26, 34],
+        [132, 24, 32],
+      ]);
+      cup(steel, [
+        [132, 24, 32],
+        [136, 19, 25],
+        [138, 12, 17],
+        [139, 0, 0],
+      ]);
+      // Rail pivot, spring arms and swivels.
+      plate(
+        ear,
+        0,
+        high ? 69 : 61,
+        21,
+        high ? 38 : 30,
+        119,
+        14,
+        6,
+        steel,
+        bevel,
+      );
+      bead(ear(0, 58, 132), 5, 8, 8, recess);
+      bead(ear(0, 58, 136), 2, 4, 4, shade);
+      for (const arm of [-1, 1]) {
+        cord(
+          (t) =>
+            ear(
+              arm * (6 + 17 * sin((t * PI) / 2)),
+              52 - 48 * t,
+              130 + 8 * sin(t * PI) + 4 * t,
+            ),
+          2.3,
+          bevel,
+          12,
+        );
+        bead(ear(arm * 23, 4, 132), 5, 7, 7, recess);
+        bead(ear(arm * 23, 4, 136), 2, 4, 4, light);
+      }
+      for (const y of [4, -3, -10])
+        plate(ear, 0, y, y === -10 ? 15 : 20, 3.5, 136, 4, 1.5, black, bevel);
+    }
+    if (commsFor(p) === "headset" && p.covering !== "gas") {
+      const boom = (t) =>
+        V(
+          125 - 89 * t ** 2,
+          -103 - 45 * sin((PI * t) / 2),
+          13 + (p.covering === "half" || p.covering === "skull" ? 135 : 117) * sin((PI * t) / 2),
+        );
+      bead(boom(0), 9, 10, 10, steel);
+      cord(boom, 3.4, steel, 16);
+      bead(boom(1), 16, 10, 10, recess);
+      bead(boom(0.91), 4, 7, 7, light);
+    }
   }
   if (hat === "ranger") {
     const point = brim(209, (a) => 41 * sin(a) ** 4 - 13 * cos(a) + 4 * sin(a));
@@ -506,7 +887,7 @@ export function makeHat(p, scalp, surface, material, flush) {
     flower(V(-91, 14, 102), 15, cream, cream);
     flower(V(-42, 12, 131), 12, cream, cream);
   }
-  if (hat === "cap") {
+  if (hat === "cap" || hat === "fieldcap") {
     // A low, six-panel crown. The bill bends down toward the temples,
     // with a slim bound edge and two rows of topstitching.
     const cap = (a, b) => {
@@ -556,6 +937,12 @@ export function makeHat(p, scalp, surface, material, flush) {
     for (let i = 0; i < 6; i++) {
       const a = ((i + 0.5) * tau) / 6;
       cord((t) => cap(a, 0.041 + t * 1.51), 0.84, shade, 18);
+      if (hat === "fieldcap") {
+        // Eyelet rings hug the same curved panel as the crown.
+        for (const [radius, depth, col] of [[3.9, .35, band], [2.35, .49, lining]])
+          patch(16,1,col,(u,v)=>cap(tau*i/6+sin(tau*u)*radius*v/65,.98+cos(tau*u)*radius*v/104).multiplyScalar(1+depth/100),false,true);
+        continue;
+      }
       const vent = cap((i * tau) / 6, 0.98);
       bead(vent, 3.3, 2.6, 3.3, band, 0, 8);
       bead(
@@ -569,39 +956,55 @@ export function makeHat(p, scalp, surface, material, flush) {
       );
     }
     bead(V(0, 101, 0), 8.2, 4.2, 8.2, band);
-    // The piping shares an edge with the inset star so it cannot shimmer
-    // against the embroidery in a moving close-up.
-    const emblem = (u, i, radius, height) => {
-      const r = radius * (i % 2 ? 0.37 : 1),
-        x = sin(tau * u) * r,
-        y = 43 + cos(tau * u) * r;
-      return V(
-        x,
-        y,
-        height + 128 * Math.sqrt(1 - (x / 114) ** 2 - (y / 101) ** 2),
+    if (hat === "cap") {
+      // The piping shares an edge with the inset star so it cannot shimmer
+      // against the embroidery in a moving close-up.
+      const emblem = (u, i, radius, height) => {
+        const r = radius * (i % 2 ? 0.37 : 1),
+          x = sin(tau * u) * r,
+          y = 43 + cos(tau * u) * r;
+        return V(
+          x,
+          y,
+          height + 128 * Math.sqrt(1 - (x / 114) ** 2 - (y / 101) ** 2),
+        );
+      };
+      patch(
+        8,
+        2,
+        gold,
+        (u, v, i) => emblem(u, i, 18 * v, 4.5 - 1.7 * v),
+        false,
+        true,
       );
-    };
-    patch(
-      8,
-      2,
-      gold,
-      (u, v, i) => emblem(u, i, 18 * v, 4.5 - 1.7 * v),
-      false,
-      true,
-    );
-    patch(
-      8,
-      1,
-      band,
-      (u, v, i) => emblem(u, i, 18 + 6 * v, 2.8 - 0.6 * v),
-      false,
-      true,
-    );
-    patch(8, 1, band, (u, v, i) => emblem(u, i, 24, 2.2 - 4 * v), false, true);
-    star(V(17, 55, 2), 7, shine, (pt) => {
-      pt.z += 128 * Math.sqrt(1 - (pt.x / 114) ** 2 - (pt.y / 101) ** 2);
-      return pt;
-    });
+      patch(
+        8,
+        1,
+        band,
+        (u, v, i) => emblem(u, i, 18 + 6 * v, 2.8 - 0.6 * v),
+        false,
+        true,
+      );
+      patch(
+        8,
+        1,
+        band,
+        (u, v, i) => emblem(u, i, 24, 2.2 - 4 * v),
+        false,
+        true,
+      );
+      star(V(17, 55, 2), 7, shine, (pt) => {
+        pt.z += 128 * Math.sqrt(1 - (pt.x / 114) ** 2 - (pt.y / 101) ** 2);
+        return pt;
+      });
+    }
+  }
+  if (
+    ["watch", "patrol", "fieldcap", "service", "shemagh", "boonie"].includes(
+      hat,
+    )
+  ) {
+    fieldHats({ hat, steps, patch, ring, profile, bead, cord, visor, star });
   }
   if (hat === "beanie") {
     const crown = [

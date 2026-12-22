@@ -1,3 +1,4 @@
+import { prints, printCuts, printHats } from "../src/patterns.js";
 import { traits } from "../src/traits.js";
 import {
   builds,
@@ -81,6 +82,12 @@ export async function availableOptions() {
     })),
     rigs,
     fabrics,
+    patterns: {
+      pieces: printCuts,
+      hat: printHats,
+      choices: Object.fromEntries(Object.entries(prints).map(([k, [label]]) => [k, label])),
+      usage: 'Set patterns by equipped piece ID, e.g. {"Tops-OCP":"tiger","hat":"tiger"}. Omit for the original fabric.',
+    },
     fittedParts:
       "Use list_pieces with body, slot or query. wear maps slots to fitted IDs, locks maps hair IDs. Use locks.AllHair = Bald by itself to remove hair. Scalp color follows hair automatically. Select a finish ID in wear, then use that finish's dyes[].key for Primary/Secondary/Tertiary hex tints or PNG textures. materials[].key edits a whole surface. Omit unwanted slots. Use outfit none for no clothes.",
     shading: {
@@ -101,7 +108,7 @@ export async function availableOptions() {
     irises,
     features,
     usage:
-      "To edit your own model, supply inputVrm with a VRM 1.0 file path instead of a starter. Set template to a template id and override individual fields. Set body to Female or Male for a plain starter. Templates and starters default to Sculpt (Anime). Set build to PS2 for faceted geometry and retro lighting. Set build to Chibi for compact proportions and mobile VRM export. All share the wardrobe. Use rig IDs for base and style (hair mesh). Choose clothing with wear and list_pieces. Use Onepiece for a dress or costume. Use a tone number from skinTones or fantasySkinTones, hair label, iris name, brow number, browColor (#RRGGBB or hair to follow hair color), eyeColor and lip hex and values from -100 to 100. tints maps material keys to hex. Use hat for headwear and hatColors to override primary, secondary and tertiary colors as #RRGGBB. With ears, earColors accepts primary (fur), secondary (inner ear) and tertiary (tuft) as #RRGGBB.",
+      "To edit your own model, supply inputVrm with a VRM 1.0 file path instead of a starter. Set template to a template id and override individual fields. Set body to Female or Male for a plain starter. Templates and starters default to Sculpt (Anime). Set build to PS2 for faceted geometry and retro lighting. Set build to Chibi for compact proportions and mobile VRM export. All share the wardrobe. Use rig IDs for base and style (hair mesh). Choose clothing with wear and list_pieces. Use Onepiece for a dress or costume. Use a tone number from skinTones or fantasySkinTones, hair label, iris name, brow number, browColor (#RRGGBB or hair to follow hair color), eyeColor and lip hex and values from -100 to 100. tints maps material keys to hex. Use hat for headwear and hatColors to override primary, secondary and tertiary colors as #RRGGBB. Use optics with ach, highcut, covered or maritime. Set opticsRaised to true to stow. Choose comms for headset, earpiece or none. Use eyewear and covering separately, with optional eyewearColors and coveringColors as for hats. Stow optics with eyewear or gas mask. Set paintStrength from 0 to 100 for camo or grime. With ears, earColors accepts primary (fur), secondary (inner ear) and tertiary (tuft) as #RRGGBB.",
   };
 }
 export async function createCharacter(input, stem = "avatar") {
@@ -170,6 +177,10 @@ export async function createCharacter(input, stem = "avatar") {
       !Object.hasOwn(traits, key) &&
       key !== "earColors" &&
       key !== "hatColors" &&
+      key !== "opticsRaised" &&
+      key !== "eyewearColors" &&
+      key !== "coveringColors" &&
+      key !== "paintStrength" &&
       key !== "toenails" &&
       key !== "nipples" &&
       !(key === "source" && recipe.base === "import")

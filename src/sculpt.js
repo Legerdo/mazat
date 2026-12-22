@@ -156,6 +156,7 @@ export function sculptSource(model) {
     mesh.primitives.flatMap(({ attributes: a }) => [a.POSITION, a.NORMAL]),
   );
   return {
+    mounts: model.mounts,
     buffers: Array.from(ids, (id) => [id, stream(model, id).slice()]),
     joints: pivots.map(
       (k) =>
@@ -175,7 +176,7 @@ export function resculpt(model, source, body, settings) {
       ].translation = source.joints[i]),
   );
   doc.skins.forEach((s, i) => bindMatrices(model, s).set(source.binds[i]));
-  sculpt(model, body, settings);
+  sculpt(model, body, settings, source.mounts);
 }
 
 // Resolve the rig's T-pose, including the clavicles' original rotations.
@@ -268,7 +269,7 @@ function field(rig, male, values) {
   const scale = arm.y / 0.94;
   const shoulder = width + (male ? 0.007 : 0.004) * delts;
   rig.shift(shoulder, stance);
-  return function warp(x, y, z, slot, out) {
+  return function warp(x, y, z, slot, out, sleeveEase = 0) {
     const sign = Math.sign(x),
       a = Math.abs(x),
       t = y / scale,
@@ -277,7 +278,7 @@ function field(rig, male, values) {
       Y = y,
       Z = z;
     const fabric =
-      slot === "Tops" || slot === "Outerwear" || slot === "Onepiece";
+      slot === "Tops" || slot === "Outerwear" || slot === "Onepiece" || slot === "Mantle";
     if (t < 0.84) {
       // Shift the leg axes with the pelvis, then build the quads and calves
       // around those axes. Preserve the inner seam, ankle and shoe shape.
@@ -372,7 +373,7 @@ function field(rig, male, values) {
         const depth = chest * pec * (0.016 + 0.006 * crease);
         Z += muscle * depth;
         X += taper * side * chest * bell(t - 0.89, 0.049) * 0.006;
-        const cuts = (fabric ? 0.22 : 1) * definition * muscle;
+        const cuts = (sleeveEase ? 0 : fabric ? 0.22 : 1) * definition * muscle;
         Z +=
           cuts *
           (0.004 * pec * crease -
@@ -429,7 +430,13 @@ function field(rig, male, values) {
         const elbowBand = bell(h - 0.96, 0.279);
         const fore = bell(f - 0.31, 0.376);
         const size = male ? 1 : 0.77;
-        const amount = mask * size;
+        // A cape is already cut around a sleeve. Scaling that air gap by
+        // the deltoid and biceps sliders produces a second shoulder.
+        // A loose sleeve spans the dips between muscle groups. Taper
+        // the added volume toward the wrist and keep the opening on
+        // the off-shoulder cut close to its original skin binding.
+        const ease = sleeveEase * smooth(h, 0, 0.32);
+        const amount = mask * size * (slot === "Mantle" ? 0.29 : 1 - 0.84 * ease);
         const muscle = arms * (0.503 * flex + 0.185 * tri + 0.184 * elbowBand);
         const extensor =
           forearms * (0.213 * fore + 0.142 * bell(f - 0.71, 0.49));
@@ -448,7 +455,7 @@ function field(rig, male, values) {
   };
 }
 
-export function sculpt(model, body, settings) {
+export function sculpt(model, body, settings, mounts = model.mounts) {
   const { doc } = model;
   const { values } = sculptSettings(body, settings);
   const warp = field(frame(model), body === "Male", values);
@@ -464,14 +471,30 @@ export function sculpt(model, body, settings) {
   for (const p of doc.meshes[node.mesh].primitives) {
     const mat = doc.materials[p.material];
     if (/_HairBack_/.test(mat.name)) continue;
-    const slot = mat.extras?.mazatFabric?.skirt
-      ? "Skirt"
-      : mat.extras?.mazatFabric?.slot;
+    const fabric = mat.extras?.mazatFabric;
+    const mantle = fabric?.key === "Outerwear-Rain.0" || fabric?.key === "Outerwear-Ghillie.0";
+    const ease = fabric?.sleeveEase ?? 0;
+    const openShoulders = fabric?.key === "Tops-Bardot.0";
+    const slot = mantle ? "Mantle" : fabric?.skirt ? "Skirt" : fabric?.slot;
     const id = p.attributes.POSITION;
     const pos = stream(model, id),
       norm = stream(model, p.attributes.NORMAL);
     if (!seen.has(id)) seen.set(id, new Uint8Array(pos.length / 3));
     const visited = seen.get(id);
+    // Hard fittings translate with their attachment, without inheriting
+    // the shape of individual muscles or the taper of the waist.
+    for (const [start, end] of mounts?.[mat.extras?.mazatFabric?.key] ?? []) {
+      const anchor = new Vector3();
+      for (let j = start; j < end; j++)
+        anchor.add(dx.fromArray(pos, j * 3));
+      anchor.divideScalar(end - start);
+      warp(anchor.x, anchor.y, anchor.z, slot, point, ease);
+      point.sub(anchor);
+      for (let j = start; j < end; j++) {
+        dx.fromArray(pos, j * 3).add(point).toArray(pos, j * 3);
+        visited[j] = 1;
+      }
+    }
     for (const j of stream(model, p.indices)) {
       if (visited[j]) continue;
       visited[j] = 1;
@@ -479,12 +502,16 @@ export function sculpt(model, body, settings) {
         x = pos[i],
         y = pos[i + 1],
         z = pos[i + 2];
-      warp(x, y, z, slot, point);
+      // Keep the bound shoulder edge and the skin beneath it in sync.
+      const sleeve = openShoulders
+        ? ease * smooth(Math.abs(x) / (body === "Male" ? 1.17 : 1), 0.22, 0.328)
+        : ease;
+      warp(x, y, z, slot, point, sleeve);
       // Inverse transpose of the local differential keeps smooth normals
       // and deliberate toon shading splits across material and UV seams.
-      warp(x + h, y, z, slot, dx);
-      warp(x, y + h, z, slot, dy);
-      warp(x, y, z + h, slot, dz);
+      warp(x + h, y, z, slot, dx, sleeve);
+      warp(x, y + h, z, slot, dy, sleeve);
+      warp(x, y, z + h, slot, dz, sleeve);
       dx.sub(point);
       dy.sub(point);
       dz.sub(point);

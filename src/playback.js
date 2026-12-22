@@ -1,3 +1,4 @@
+import { libraryUrl } from "./library-url.js";
 import { t } from "./i18n.js";
 import { Quaternion } from "three";
 import { still } from "./motion.js";
@@ -5,7 +6,7 @@ const maleIdle = "studio-243"; // Change wait m
 const automatic = ["relaxed", "happy", "surprised", "sad", "angry"];
 const catalog = globalThis.document?.documentElement?.matches("[data-import-only]")
   ? Promise.resolve([])
-  : fetch("./library/motion/index.json")
+  : fetch(libraryUrl("motion/index.json"))
       .then((r) => r.json())
       .catch(() => []);
 const q = new Quaternion(),
@@ -57,7 +58,7 @@ export function playback() {
     if (token !== seq) return;
     if (!entry) return id === maleIdle ? load("kawaii-idle-01") : undefined;
     try {
-      const r = await fetch("./library/motion/" + entry.id + ".bin");
+      const r = await fetch(libraryUrl("motion/" + entry.id + ".bin"));
       if (!r.ok) throw Error("Missing motion file");
       const data = new Float32Array(await r.arrayBuffer());
       if (token !== seq) return;

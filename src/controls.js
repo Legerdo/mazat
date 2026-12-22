@@ -1,4 +1,6 @@
-import { traits, enabled, earDefaults, hatDefaults } from "./traits.js";
+import { libraryUrl } from "./library-url.js";
+import { printHats, hatPalette, printCuts, prints, setPrint } from "./patterns.js";
+import { traits, enabled, earDefaults, hatDefaults, hasMount, fitsComms, commsFor, faceGearColors, neckWrap, fitFaceGear } from "./traits.js";
 import {
   builds,
   buildLabel,
@@ -76,6 +78,7 @@ export function resetSection(p, initial, tab) {
       "ears",
       "earColors",
       "facePaint",
+      "paintStrength",
       "facialHair",
       "iris",
       "eyeColor",
@@ -85,7 +88,7 @@ export function resetSection(p, initial, tab) {
     ],
     Hair: ["style", "hair", "locks"],
     Body: ["tone", "build"],
-    Clothes: ["hat", "hatColors", "earrings", "toenails", "outfit", "wear", "textures", "tints"],
+    Clothes: ["eyewear", "eyewearColors", "covering", "coveringColors", "hat", "hatColors", "optics", "opticsRaised", "comms", "earrings", "toenails", "outfit", "wear", "patterns", "textures", "tints"],
   };
   for (const k of keys[tab])
     if (initial[k] === undefined) delete p[k];
@@ -94,14 +97,15 @@ export function resetSection(p, initial, tab) {
     if (initial.nipples) p.nipples = true;
     else delete p.nipples;
   }
-  for (const k of groups[tab]) delete p.values[k];
+  // Templates and reopened projects can have their own slider baselines.
+  // Revert only this panel, including explicit zeroes and absent keys.
+  for (const key of groups[tab]) {
+    if (Object.hasOwn(initial.values, key)) p.values[key] = initial.values[key];
+    else delete p.values[key];
+  }
   if (tab === "Body") {
     if (initial.sculpt) p.sculpt = structuredClone(initial.sculpt);
     else delete p.sculpt;
-    if (usesSculpt(initial.build))
-      for (const key of bodyKeys)
-        if (Object.hasOwn(initial.values, key))
-          p.values[key] = initial.values[key];
   }
 }
 function node(tag, cls, text) {
@@ -110,8 +114,15 @@ function node(tag, cls, text) {
   if (text) el.textContent = t(text);
   return el;
 }
+export function clothingView(slot) {
+  if (["Hats", "FaceGear"].includes(slot)) return "face";
+  if (slot === "AccessoryBack") return "pack";
+  return "full";
+}
+
 export function panel(root, tab, p, lib, parts, change, upload) {
   const scroll = root.scrollTop;
+  const hatScroll = root.querySelector(".hat-rack")?.scrollTop ?? 0;
   const lastRack = root.querySelector(".rack");
   const oldScroll = lastRack?.scrollTop;
   root.replaceChildren();
@@ -132,7 +143,7 @@ export function panel(root, tab, p, lib, parts, change, upload) {
         const image = node("img", "");
         image.alt = "";
         image.loading = "lazy";
-        image.src = "./library/" + img;
+        image.src = libraryUrl(img);
         btn.append(image);
         if (background) image.style.backgroundColor = background;
       }
@@ -259,9 +270,37 @@ export function panel(root, tab, p, lib, parts, change, upload) {
       hexInput("Custom eyebrow hex color", tint, choose),
     );
   }
+  function printPicker(piece, thumbnail = piece) {
+    const print = p.patterns?.[piece];
+    heading("Camouflage", prints[print]?.[0] ?? "Original");
+    options(
+      [
+        { value: "", label: "Original", img: "pieces/" + thumbnail + ".webp" },
+        ...Object.entries(prints).map(([value, [label]]) => ({
+          value, label, img: "patterns/" + value + ".png",
+        })),
+      ],
+      print ?? "",
+      (value) => change((q) => setPrint(q, piece, value)),
+      "finish-options print-options",
+    );
+    const others = Object.values(p.wear ?? {}).filter((id) =>
+      printCuts.includes(id) && !p.textures[id + ".0"] && p.patterns?.[id] !== print,
+    );
+    if (printHats.includes(p.hat) && p.patterns?.hat !== print) others.push("hat");
+    if (others.length) {
+      const match = node("button", "quiet wide", "Match equipped camouflage");
+      match.onclick = () => change((q) => {
+        for (const id of others) setPrint(q, id, print);
+      });
+      root.append(match);
+    }
+  }
   function accessoryPalette(kind) {
     const hat = kind === "hat";
-    const defaults = hat ? hatDefaults[p.hat] : earDefaults;
+    const gear = kind === "eyewear" || kind === "covering";
+    const defaults = gear ? Object.fromEntries(Object.keys(earDefaults).map((key,i) =>
+      [key, faceGearColors[p[kind]][i]])) : hat ? hatPalette(p, hatDefaults[p.hat]) : earDefaults;
     const field = kind + "Colors";
     const channel = kind + "Channel";
     const channels = Object.keys(defaults);
@@ -282,8 +321,8 @@ export function panel(root, tab, p, lib, parts, change, upload) {
     }
     root.append(strip);
     colorPicker(
-      hat ? "Hat color" : "Ear color",
-      hat ? "Custom hat hex color" : "Custom ear hex color",
+      gear ? "Gear color" : hat ? "Hat color" : "Ear color",
+      gear ? "Custom gear hex color" : hat ? "Custom hat hex color" : "Custom ear hex color",
       p[field]?.[active],
       (value) =>
         change((q) => {
@@ -297,10 +336,10 @@ export function panel(root, tab, p, lib, parts, change, upload) {
       defaults[active],
     );
   }
-  function traitPicker(key) {
+  function traitPicker(key, include = () => true) {
     const labels = { none: "None", ...traits[key] };
     options(
-      Object.entries(labels).map(([value, label]) => ({
+      Object.entries(labels).filter(([id]) => id === "none" || include(id)).map(([value, label]) => ({
         label,
         value,
         img:
@@ -308,18 +347,46 @@ export function panel(root, tab, p, lib, parts, change, upload) {
             ? "pieces/" + key + "-" + value + ".webp"
             : null,
       })),
-      p[key] || "none",
+      key === "comms" ? commsFor(p) : include(p[key]) ? p[key] || "none" : "none",
       (value) =>
         change((q) => {
-          if (key === "hat" && value !== q.hat) delete q.hatColors;
-          if (value === "none") delete q[key];
+          if (value === "none" && !include(q[key])) return;
+          if (key === "hat" && value !== q.hat) {
+            delete q.hatColors;
+            if (!hasMount(value)) {
+              delete q.optics;
+              delete q.opticsRaised;
+            }
+            if (enabled(q.comms) && !fitsComms(value, q.comms)) delete q.comms;
+          }
+          if (key === "optics") {
+            if (value === "none") delete q.opticsRaised;
+            else if (!hasMount(q.hat)) {
+              delete q.hatColors;
+              q.hat = "highcut";
+            }
+          }
+          if (key === "comms" && enabled(value) && !fitsComms(q.hat, value)) {
+            delete q.hat;
+            delete q.hatColors;
+          }
+          if (key === "facePaint" && value !== q[key]) delete q.paintStrength;
+          if (key === "eyewear" || key === "covering") {
+            if (value !== q[key]) delete q[key + "Colors"];
+            root.dataset.gearColor = key;
+          }
+          if (value === "none" && key !== "comms") delete q[key];
           else q[key] = value;
+          fitFaceGear(q, key);
+          if (!printHats.includes(q.hat)) setPrint(q, "hat", null);
         }),
       "trait-grid",
     );
   }
+  // These are independent saved layers even when browsed under one tab.
+  const companions = { AccessoryArm: "AccessoryBand", Outerwear: "AccessorySide" };
   function rack(hair) {
-    const tabs = hair ? styles : { ...clothes, Hats: "Hats", Earrings: "Earrings" },
+    const tabs = hair ? styles : { ...clothes, Hats: "Hats", FaceGear: "Face gear", Earrings: "Earrings" },
       field = hair ? "locks" : "wear",
       defaultSlot = hair ? "AllHair" : "Tops";
     const shaved = hair && p.locks?.AllHair === bald;
@@ -328,11 +395,22 @@ export function panel(root, tab, p, lib, parts, change, upload) {
     root.dataset[field] = slot;
     const chosen = p[field] || {};
     const row = node("div", "slot-tabs");
-    const order = Object.entries(tabs).filter(([key]) => key !== "Onepiece");
-    if (!hair) order.push(["Onepiece", tabs.Onepiece]);
-    for (const [key, label] of order) {
+    const order = hair ? Object.keys(styles) : [
+      "Tops", "Bottoms", "Socks", "Shoes", "InnerTop", "InnerBottom", "Outerwear",
+      "Hats", "AccessoryNeck", "AccessoryArm", "AccessoryShoulder", "AccessoryLeg",
+      "Earrings", "FaceGear", "AccessoryWaist", "AccessoryBack", "Onepiece",
+    ];
+    const worn = {
+      FaceGear: enabled(p.eyewear) || (enabled(p.covering) && !neckWrap(p)),
+      Hats: enabled(p.hat) || enabled(p.optics) || enabled(commsFor(p)),
+      Earrings: enabled(p.earrings),
+      AccessoryNeck: neckWrap(p),
+    };
+    for (const key of order) {
+      const label = tabs[key];
       if (shaved && key === "Base") continue;
       if (
+        key !== "FaceGear" &&
         key !== "Hats" &&
         key !== "Earrings" &&
         key !== defaultSlot &&
@@ -341,16 +419,19 @@ export function panel(root, tab, p, lib, parts, change, upload) {
         continue;
       const b = node(
         "button",
-        chosen[key] || (key === "Hats" && enabled(p.hat)) || (key === "Earrings" && enabled(p.earrings))
+        chosen[key] || chosen[companions[key]] || worn[key]
           ? "filled"
           : "",
         label,
       );
+      if (!hair && document.documentElement.lang === "en")
+        b.textContent = label.replace(/\b[a-z]/g, c => c.toUpperCase());
       b.setAttribute("aria-pressed", slot === key);
       b.onclick = () => {
         delete root.dataset.material;
-        if (!hair && (key === "Hats" || slot === "Hats"))
-          parts.cameraView?.(key === "Hats" ? "face" : "full");
+        delete root.dataset.companion;
+        if (!hair && clothingView(key) !== clothingView(slot))
+          parts.cameraView?.(clothingView(key));
         root.dataset[field] = key;
         root.scrollTop = 0;
         panel(root, tab, p, lib, parts, change, upload);
@@ -358,11 +439,56 @@ export function panel(root, tab, p, lib, parts, change, upload) {
       row.append(b);
     }
     root.append(row);
+    if (slot === "FaceGear") {
+      const choices = { eyewear: "Eyewear", covering: "Face coverings" };
+      if (neckWrap(p) || (enabled(p.optics) && !p.opticsRaised) || ["flight","riot","shemagh"].includes(p.hat))
+        root.append(node("p","outfit-note","Overlapping gear will be stowed or removed."));
+      for (const [key, label] of Object.entries(choices)) {
+        heading(label);
+        traitPicker(key, id => key !== "covering" || !neckWrap({ covering: id }));
+        root.lastElementChild.classList.add("hat-grid");
+      }
+      const active = Object.keys(choices).filter(k => enabled(p[k]) && !(k === "covering" && neckWrap(p)));
+      const chosen = active.includes(root.dataset.gearColor) ? root.dataset.gearColor : active[0];
+      if (active.length === 2) {
+        heading("Gear color");
+        options(active.map(value => ({value, label: traits[value][p[value]]})), chosen, value => {
+          root.dataset.gearColor = value;
+          panel(root, tab, p, lib, parts, change, upload);
+        }, "trait-grid");
+      }
+      if (chosen) accessoryPalette(chosen);
+      return;
+    }
     if (slot === "Hats") {
       heading("Hats");
+      if (enabled(p.eyewear) || enabled(p.covering))
+        root.append(node("p","outfit-note","Overlapping gear will be stowed or removed."));
       traitPicker("hat");
-      root.lastElementChild.classList.add("hat-grid");
+      const hats = root.lastElementChild;
+      hats.classList.add("hat-grid","hat-rack");
+      hats.scrollTop = hatScroll;
+      if (printHats.includes(p.hat)) printPicker("hat", "hat-" + p.hat);
       if (enabled(p.hat)) accessoryPalette("hat");
+      heading("Optics");
+      if (enabled(p.eyewear) || p.covering === "gas")
+        root.append(node("p","outfit-note","Overlapping gear will be stowed or removed."));
+      if (!hasMount(p.hat))
+        root.append(node("p", "outfit-note", "Selecting optics equips a high-cut helmet."));
+      traitPicker("optics");
+      root.lastElementChild.classList.add("hat-grid");
+      if (enabled(p.optics))
+        options(
+          [{ label: "Lowered", value: false }, { label: "Raised", value: true }],
+          !!p.opticsRaised,
+          value => change(q => { q.opticsRaised = value; fitFaceGear(q, "optics"); }),
+          "trait-grid",
+        );
+      heading("Comms");
+      if (!fitsComms(p.hat, "headset"))
+        root.append(node("p", "outfit-note", "Incompatible headwear will be removed."));
+      traitPicker("comms");
+      root.lastElementChild.classList.add("hat-grid");
       return;
     }
     if (slot === "Earrings") {
@@ -479,6 +605,8 @@ export function panel(root, tab, p, lib, parts, change, upload) {
       selected,
       (value) => {
         delete root.dataset.material;
+        delete root.dataset.packSurface;
+        delete root.dataset.companion;
         change((q) => {
           if (hair && findModel(value)) {
             q.locks = chosen.Base ? { Base: chosen.Base } : {};
@@ -520,6 +648,29 @@ export function panel(root, tab, p, lib, parts, change, upload) {
           grid.children[i].append(badge);
         }
       });
+    }
+    if (slot === "AccessoryNeck") {
+      heading("Scarves and gaiters");
+      if (p.hat === "shemagh" || (enabled(p.covering) && !neckWrap(p)))
+        root.append(node("p","outfit-note","Overlapping gear will be stowed or removed."));
+      traitPicker("covering", id => neckWrap({ covering: id }));
+      root.lastElementChild.classList.add("hat-grid");
+      if (neckWrap(p)) accessoryPalette("covering");
+    }
+    const extra = companions[slot];
+    if (extra) {
+      const pieces = rackEntries(lib.pieces || [], extra, stock.body, chosen[extra]);
+      if (pieces.length) {
+        heading(clothes[extra]);
+        options([
+          { label: "None", value: "" },
+          ...pieces.map(x => ({ label: cutName(x), value: x.id, img: "pieces/" + x.id + ".webp" })),
+        ], chosen[extra] || "", value => {
+          delete root.dataset.material;
+          root.dataset.companion = value ? extra : "";
+          change(q => selectPiece(q, extra, value, lib.pieces));
+        }, "looks rack");
+      }
     }
     if (slot === "Shoes") {
       heading("Toenail polish");
@@ -683,6 +834,25 @@ export function panel(root, tab, p, lib, parts, change, upload) {
       }
       root.append(tabs);
       if (section !== "features") {
+        if (section === "facePaint" && ["camo","grime"].includes(p.facePaint)) {
+          const label = node("label","range shade-range","Intensity");
+          const input = node("input","");
+          input.type = "range";
+          input.value = p.paintStrength ?? 100;
+          input.setAttribute("aria-label", t("Intensity"));
+          const output = node("output","");
+          function update() {
+            output.textContent = input.value + "%";
+            input.style.setProperty("--pct", output.textContent);
+          }
+          input.oninput = () => {
+            update();
+            change(q => { q.paintStrength = Number(input.value); }, "paintStrength");
+          };
+          update();
+          label.append(output,input);
+          root.append(label);
+        }
         traitPicker(section);
         if (section === "ears" && enabled(p.ears)) accessoryPalette("ear");
         root.scrollTop = scroll;
@@ -783,7 +953,7 @@ export function panel(root, tab, p, lib, parts, change, upload) {
         img.alt = "";
         img.onerror = () => img.remove();
         img.src =
-          "./library/models/sculpt-" + stock.body + "-" + preset + ".webp";
+          libraryUrl("models/sculpt-" + stock.body + "-" + preset + ".webp");
         btn.append(img, node("span", "", preset));
         btn.onclick = () =>
           change((q) => (q.sculpt = { preset }), "sculpt.preset");
@@ -826,8 +996,57 @@ export function panel(root, tab, p, lib, parts, change, upload) {
   } else if (tab === "Clothes") {
     if (stock) rack(false);
     const slot = root.dataset.wear;
-    if (slot === "Earrings" || slot === "Hats") return;
-    const selected = stock && lib.pieces?.find((r) => r.id === p.wear?.[slot]);
+    if (["Earrings", "Hats", "FaceGear"].includes(slot)) {
+      root.scrollTop = scroll;
+      return;
+    }
+    let surface = slot;
+    const extra = companions[slot];
+    if (stock && extra && p.wear?.[extra]) {
+      if (!p.wear[slot] || root.dataset.companion === extra) surface = extra;
+      if (p.wear[slot]) {
+        heading("Material");
+        options([slot, extra].map(value => ({ label: clothes[value], value })), surface, value => {
+          delete root.dataset.material;
+          root.dataset.companion = value;
+          panel(root, tab, p, lib, parts, change, upload);
+        }, "trait-grid");
+      }
+    }
+    if (stock && slot === "AccessoryBack" && p.wear?.AccessoryBack) {
+      const toggle = node("label", "skin-detail", "Rolled sleeping mat");
+      const input = node("input", "");
+      input.type = "checkbox";
+      input.checked = !!p.wear.AccessoryRoll;
+      input.onchange = () => {
+        delete root.dataset.material;
+        delete root.dataset.packSurface;
+        const item = input.checked ? "AccessoryRoll-Mat" : "";
+        change((q) => selectPiece(q, "AccessoryRoll", item, lib.pieces));
+      };
+      toggle.append(input);
+      root.append(toggle);
+      if (p.wear.AccessoryRoll) {
+        const select = node("select", "material");
+        select.setAttribute("aria-label", t("Material"));
+        for (const key of [slot, "AccessoryRoll"]) {
+          const piece = lib.pieces.find((r) => r.id === p.wear[key]);
+          select.add(new Option(t(cutName(piece)), key));
+        }
+        if (root.dataset.packSurface === "AccessoryRoll") surface = "AccessoryRoll";
+        select.value = surface;
+        select.onchange = () => {
+          delete root.dataset.material;
+          root.dataset.packSurface = select.value;
+          panel(root, tab, p, lib, parts, change, upload);
+        };
+        root.append(select);
+      }
+    }
+    const selected = stock && lib.pieces?.find((r) => r.id === p.wear?.[surface]);
+    const print = selected && p.patterns?.[selected.id];
+    if (selected && printCuts.includes(selected.id) && !p.textures[selected.zone.key])
+      printPicker(selected.id);
     const variants = finishes(lib.pieces || [], selected, stock?.body);
     if (variants.length > 1) {
       heading("Material", garmentName(selected));
@@ -841,7 +1060,7 @@ export function panel(root, tab, p, lib, parts, change, upload) {
         (id) => {
           delete root.dataset.material;
           if (id !== selected.id)
-            change((q) => selectPiece(q, slot, id, lib.pieces));
+            change((q) => selectPiece(q, surface, id, lib.pieces));
         },
         "finish-options",
       );
@@ -887,11 +1106,11 @@ export function panel(root, tab, p, lib, parts, change, upload) {
       panel(root, tab, p, lib, parts, change, upload);
     };
     if (fitted && selected?.dyes?.length) {
-      const channels = dyeOptions(selected).map((d) => {
+      const channels = dyeOptions(selected).map((d, i) => {
         const m = materials.find((x) => x.key === d.key);
-        return { ...m, ...d, label: t(d.label) };
+        return { ...m, ...d, color: prints[print]?.[i + 1] ?? d.color, label: t(d.label) };
       });
-      const targets = materials.filter((m) => m.slot === slot);
+      const targets = materials.filter((m) => m.slot === surface);
       if (channels.length > 1 && targets.length)
         channels.unshift({
           ...targets[0],
@@ -946,7 +1165,7 @@ export function panel(root, tab, p, lib, parts, change, upload) {
       }
       current =
         materials.find((m) => m.key === root.dataset.material) ??
-        materials.find((m) => m.slot === slot) ??
+        materials.find((m) => m.slot === surface) ??
         materials[0];
       select.value = current.key;
       select.onchange = () => chooseMaterial(select.value);

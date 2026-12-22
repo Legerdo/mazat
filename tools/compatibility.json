@@ -463,6 +463,7 @@
       "AccessoryArm-115",
       "AccessoryArm-116",
       "AccessoryArm-7c67bfa2b16464a8",
+      "AccessoryArm-Combat",
       "AccessoryArm-Initial_1001",
       "AccessoryArm-Initial_1002",
       "AccessoryArm-Initial_1003",
@@ -489,10 +490,12 @@
       "AccessoryNeck-119",
       "AccessoryNeck-120",
       "AccessoryNeck-121",
+      "AccessoryNeck-Gorget",
       "AccessoryNeck-Initial_010",
       "AccessoryNeck-Initial_020",
       "AccessoryNeck-Initial_030",
-      "AccessoryNeck-Initial_040"
+      "AccessoryNeck-Initial_040",
+      "AccessoryNeck-Tags"
     ],
     "Bottoms": [
       "Bottoms-001",
@@ -553,6 +556,10 @@
       "Bottoms-8390ec170bdb1a5f",
       "Bottoms-880376fd14569edf",
       "Bottoms-97b6fb69a0bf238f",
+      "Bottoms-Bloused",
+      "Bottoms-Cargo",
+      "Bottoms-Combat",
+      "Bottoms-Duty",
       "Bottoms-Initial_010",
       "Bottoms-Initial_011",
       "Bottoms-Initial_012",
@@ -568,6 +575,7 @@
       "Bottoms-Initial_080",
       "Bottoms-Initial_1001",
       "Bottoms-Initial_1002",
+      "Bottoms-OCP",
       "Bottoms-Pleated",
       "Bottoms-Preset_F",
       "Bottoms-Preset_M",
@@ -594,7 +602,11 @@
       "InnerTop-597cc342a0097c15",
       "InnerTop-Initial_001",
       "InnerTop-Initial_010",
+      "InnerTop-LoadedCarrier",
+      "InnerTop-PlateCarrier",
       "InnerTop-Preset_F",
+      "InnerTop-Service",
+      "InnerTop-SoftArmor",
       "InnerTop-a5b8f6b24880d410",
       "InnerTop-e00ddae4fe031177",
       "InnerTop-e2e2eafb8b39c1c2"
@@ -637,6 +649,7 @@
       "Onepiece-116",
       "Onepiece-117",
       "Onepiece-118",
+      "Onepiece-Aviator",
       "Onepiece-Initial_010",
       "Onepiece-Initial_011",
       "Onepiece-Initial_012",
@@ -666,12 +679,19 @@
       "Tops-f48bcbc5e79b2f0e"
     ],
     "Outerwear": [
+      "Outerwear-ChestRig",
+      "Outerwear-Ghillie",
       "Outerwear-Initial_010",
       "Outerwear-Initial_011",
       "Outerwear-Initial_012",
       "Outerwear-Initial_013",
       "Outerwear-Initial_014",
-      "Outerwear-Initial_015"
+      "Outerwear-Initial_015",
+      "Outerwear-LoadedCarrier",
+      "Outerwear-PlateCarrier",
+      "Outerwear-Police",
+      "Outerwear-Rain",
+      "Outerwear-Slick"
     ],
     "Shoes": [
       "Shoes-001",
@@ -738,7 +758,9 @@
       "Shoes-5dc128545bf8f88b",
       "Shoes-85936276173998c4",
       "Shoes-9f34cc4f771f6625",
+      "Shoes-ACU",
       "Shoes-Default",
+      "Shoes-Duty",
       "Shoes-Initial_010",
       "Shoes-Initial_020",
       "Shoes-Initial_030",
@@ -879,8 +901,20 @@
       "Tops-26c1db2e2c035ca5",
       "Tops-49d69e9e862956a6",
       "Tops-735751d39ad2a2ad",
+      "Tops-Aloha",
+      "Tops-Baby",
+      "Tops-Band",
+      "Tops-Bardot",
       "Tops-Combat",
+      "Tops-Compression",
+      "Tops-Cutoff",
       "Tops-Default",
+      "Tops-Diamond",
+      "Tops-Field",
+      "Tops-Flannel",
+      "Tops-Fleece",
+      "Tops-Football",
+      "Tops-Halter",
       "Tops-Henley",
       "Tops-Initial_010",
       "Tops-Initial_020",
@@ -897,30 +931,73 @@
       "Tops-Initial_1001",
       "Tops-Initial_1002",
       "Tops-Initial_1003",
+      "Tops-Longline",
+      "Tops-Mesh",
+      "Tops-Mock",
+      "Tops-OCP",
       "Tops-Oxford",
+      "Tops-Patrol",
       "Tops-Pleated",
       "Tops-Polo",
+      "Tops-Raglan",
+      "Tops-Rib",
+      "Tops-Rolled",
+      "Tops-Shell",
+      "Tops-Sleeveless",
+      "Tops-Uniform",
       "Tops-a853f872f136a357",
       "Tops-e287794606997548",
       "Tops-fc7132b292ca6c9f"
     ],
     "AccessoryWaist": [
+      "AccessoryWaist-Battle",
+      "AccessoryWaist-Duty",
       "Bottoms-22a6cd27d7ab2c9b",
       "Bottoms-aba922ff2e5b4892",
       "Bottoms-d273f9f381ebe19d",
       "Bottoms-e36e41bb8563581c"
     ],
     "AccessoryLeg": [
+      "AccessoryLeg-Knee",
       "AccessoryLeg-Pleated"
+    ],
+    "AccessoryShoulder": [
+      "AccessoryShoulder-Pauldrons"
+    ],
+    "AccessorySide": [
+      "AccessorySide-Flank"
+    ],
+    "AccessoryBack": [
+      "AccessoryBack-Assault",
+      "AccessoryBack-Medical",
+      "AccessoryBack-Rucksack"
+    ],
+    "AccessoryBand": [
+      "AccessoryBand-Band"
+    ],
+    "AccessoryRoll": [
+      "AccessoryRoll-Mat"
     ]
   },
   "hats": [
+    "ach",
     "beanie",
     "beret",
+    "boonie",
     "cap",
+    "covered",
+    "fieldcap",
+    "flight",
+    "highcut",
+    "maritime",
     "officer",
+    "patrol",
     "ranger",
+    "riot",
+    "service",
+    "shemagh",
     "sun",
+    "watch",
     "witch"
   ]
 }

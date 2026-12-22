@@ -1,3 +1,4 @@
+import { libraryUrl } from "../src/library-url.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -47,6 +48,18 @@ test("every released item still resolves in its saved slot or has a migration", 
         const old = { [key]: { [slot]: id } };
         const next = normalizeHair(normalizeOutfit(old));
         assert.deepEqual(normalizeHair(normalizeOutfit(next)), next, id);
+        if (key === "wear" && slot === "Socks" && ["Socks-110", "Socks-111"].includes(id)) {
+          assert.deepEqual(next, { wear: {}, outfit: "none" });
+          const combo = normalizeOutfit({
+            wear: { Socks: id, Tops: "Tops-001" },
+            tints: { [id + ".0.primary"]: "#aa2211", "Tops-001.0": "#222222" },
+            textures: { [id + ".0"]: "retired" },
+          });
+          assert.deepEqual(combo.wear, { Tops: "Tops-001" });
+          assert.deepEqual(combo.tints, { "Tops-001.0": "#222222" });
+          assert.deepEqual(combo.textures, {});
+          continue;
+        }
         assert.ok(Object.keys(next[key]).length, id + " lost its replacement");
         for (const [target, item] of Object.entries(next[key])) {
           if (item === bald && key === "locks" && target === "AllHair") continue;
@@ -162,5 +175,19 @@ test("old shading IDs load and every Anime preset exports with a custom override
     assert.equal(shadingFor(p).outline, 83);
     const doc = await roundTrip(p);
     if (["Hoyo", "Manga"].includes(preset)) assert.equal(doc.asset.extras.mazatStyle, preset);
+  }
+});
+
+test("editor and worker resolve revised clothing files under the same library root", () => {
+  const folders = JSON.parse(readFileSync("tools/library-lock.json"));
+  const root = new URL("https://example.com/studio/");
+  for (const file of ["index.json", "pieces/index.json", "pieces/Bottoms-004.webp",
+    "pieces/zones/Bottoms-004.png", lib.solar[pieces.get("Bottoms-004").parts[0].map]]) {
+    const group = file.includes("/") ? file.split("/")[0] : ".";
+    const expected = new URL("library/" + file, root);
+    expected.searchParams.set("rev", folders[group].sha256.slice(0, 16));
+    assert.equal(new URL(libraryUrl(file), root).href, expected.href);
+    const worker = new URL("assets/worker.js", root);
+    assert.equal(new URL(libraryUrl(file, "../library/"), worker).href, expected.href);
   }
 });

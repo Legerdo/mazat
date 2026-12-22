@@ -1,4 +1,5 @@
 import { decode, convertIndexedToRgb } from "fast-png";
+import { bandProfile } from "./equipment.js";
 import { stream, syncBounds } from "./fit.js";
 
 // A cylindrical depth map around the waist. Distances are in Astrid's
@@ -30,15 +31,18 @@ function coverage(png) {
 
 // Rasterize only visible cloth. Many short garments are made by painting
 // transparent areas on a full-length coat or pair of trousers.
-function project(depth, { pos, uv, index, map }, scale) {
-  const visible = coverage(map);
+function project(depth, { pos, uv, index, map }, scale, ankle = null, band = null) {
+  const visible = map ? coverage(map) : () => true;
   const corners = [];
   for (let i = 0; i < pos.length / 3; i++) {
-    const x = pos[i * 3] / scale,
-      z = pos[i * 3 + 2] / scale - centerZ;
+    const px = pos[i * 3] / scale,
+      x = band ? pos[i * 3 + 1] / scale - band.height : ankle ? Math.abs(px) - ankle.x : px,
+      z = pos[i * 3 + 2] / scale - (band ? band.depth : ankle ? ankle.z : centerZ);
     corners.push({
       x: angle(x, z),
-      y: ring(pos[i * 3 + 1] / scale),
+      y: band ? (px - band.pivot + 0.04) / 0.004 : ankle
+        ? pos[i * 3 + 1] / (scale * ankle.step)
+        : ring(pos[i * 3 + 1] / scale),
       r: Math.hypot(x, z),
       u: uv[i * 2],
       v: uv[i * 2 + 1],
@@ -50,7 +54,7 @@ function project(depth, { pos, uv, index, map }, scale) {
       c = corners[index[j + 2]];
     const y0 = Math.max(0, Math.ceil(Math.min(a.y, b.y, c.y))),
       y1 = Math.min(rows - 1, Math.floor(Math.max(a.y, b.y, c.y)));
-    if (y1 < y0 || Math.min(a.r, b.r, c.r) < 0.035) continue;
+    if (y1 < y0 || Math.min(a.r, b.r, c.r) < (ankle || band ? 0.008 : 0.035)) continue;
     const bx = b.x - a.x - Math.round((b.x - a.x) / columns) * columns,
       cx = c.x - a.x - Math.round((c.x - a.x) / columns) * columns;
     const by = b.y - a.y,
@@ -69,11 +73,187 @@ function project(depth, { pos, uv, index, map }, scale) {
         const k = y * columns + wrap(x);
         if (
           r > depth[k] &&
-          r < 0.3 &&
+          r < (band ? 0.087 : 0.3) &&
           visible(w * a.u + t * b.u + s * c.u, w * a.v + t * b.v + s * c.v)
         )
           depth[k] = r;
       }
+  }
+}
+
+// In the T pose the upper arm runs along X. Sample the visible skin and
+// sleeve before physique sliders deform them and the band together.
+export function fitArmband(model, maps, rig) {
+  const { doc } = model;
+  const scale = rig === "Rimor" ? 1.17 : 1;
+  const profile = bandProfile(scale > 1);
+  const band = {
+    pivot: profile.pivot / 1000,
+    height: profile.height / 1000,
+    depth: profile.depth / 1000,
+  };
+  const depth = new Float32Array(columns * rows);
+  const pieces = [];
+  for (const mesh of doc.meshes)
+    for (const p of mesh.primitives) {
+      const mat = doc.materials[p.material];
+      const slot = mat.extras?.mazatFabric?.slot;
+      if (slot === "AccessoryBand") pieces.push(p);
+      const skin = /_Body_\d+_SKIN/.test(mat.name);
+      if (!skin && !["Tops", "Onepiece", "InnerTop", "Outerwear"].includes(slot))
+        continue;
+      if (doc.accessors[p.attributes.POSITION].max[0] < scale * (band.pivot - 0.04))
+        continue;
+      project(depth, {
+        pos: stream(model, p.attributes.POSITION),
+        uv: stream(model, p.attributes.TEXCOORD_0),
+        index: stream(model, p.indices),
+        map: skin ? null : maps.get(p.material),
+      }, scale, null, band);
+    }
+  for (const p of pieces) {
+    const a = p.attributes.POSITION;
+    const pos = stream(model, a);
+    for (let i = 0; i < pos.length; i += 3) {
+      const t = pos[i] / scale - band.pivot;
+      const y = pos[i+1] / scale - band.height;
+      const z = pos[i+2] / scale - band.depth;
+      const row = (t + 0.04) / 0.004;
+      const col = Math.round(angle(y, z));
+      // Bridge hems and small gaps, preserving the stand-off of each
+      // stitched layer relative to the original tapered cloth.
+      let radius = 0;
+      for (let j = 2; j <= 18; j++)
+        for (let k = -5; k <= 5; k++)
+          radius = Math.max(radius, depth[j * columns + wrap(col+k)] -
+            0.00075 * Math.abs(k) - 0.00042 * Math.abs(row - j));
+      if (radius < 0.018) continue;
+      const offset = radius + 0.0035 - (profile.radius / 1000 - t * 0.055);
+      const push = offset * scale / Math.hypot(y, z);
+      pos[i+1] += y * push;
+      pos[i+2] += z * push;
+    }
+    syncBounds(doc.accessors[a], pos);
+  }
+}
+
+// Measure the visible shaft, including alpha-cut uppers. Folding both
+// feet into the same frame keeps the two cuffs symmetric. An open sandal
+// or tongue alone does not make a complete ring around the ankle.
+export function fitCuffs(model, maps, rig) {
+  const { doc } = model,
+    male = rig === "Rimor",
+    scale = male ? 1.17 : 1;
+  const ankle = { x: male ? 0.073 : 0.076, z: -0.033, step: 0.004 };
+  const legs = [],
+    shoes = [];
+  for (const mesh of doc.meshes)
+    for (const p of mesh.primitives) {
+      const f = doc.materials[p.material]?.extras?.mazatFabric;
+      if (f?.slot === "Shoes" && maps.has(p.material)) shoes.push(p);
+      if (
+        f?.slot === "Bottoms" &&
+        !f.skirt &&
+        doc.accessors[p.attributes.POSITION].min[1] < 0.43 * scale
+      )
+        legs.push(p);
+    }
+  if (!legs.length || !shoes.length) return;
+  const depth = new Float32Array(columns * rows);
+  for (const p of shoes)
+    project(
+      depth,
+      {
+        pos: stream(model, p.attributes.POSITION),
+        uv: stream(model, p.attributes.TEXCOORD_0),
+        index: stream(model, p.indices),
+        map: maps.get(p.material),
+      },
+      scale,
+      ankle,
+    );
+  // Estimate the inner clearance from the near side of the boot,
+  // ignoring projecting laces and the toe box.
+  const radius = new Float32Array(rows);
+  let top = 0;
+  for (let y = 10; y < rows; y++) {
+    const ring = depth.slice(y * columns, (y + 1) * columns).sort();
+    if (ring[15] < 0.019) continue;
+    top = y;
+    radius[y] = clamp(ring[20] - 0.007, 0.069);
+  }
+  if (top < 19) return;
+  const cloth = new Float32Array(columns * rows);
+  for (const p of legs)
+    project(
+      cloth,
+      {
+        pos: stream(model, p.attributes.POSITION),
+        uv: stream(model, p.attributes.TEXCOORD_0),
+        index: stream(model, p.indices),
+        map: maps.get(p.material),
+      },
+      scale,
+      ankle,
+    );
+  // Short or painted-out legs may share a full trouser mesh.
+  if (!cloth.subarray(0, (top + 1) * columns).some((r) => r > 0)) return;
+  // A narrow opening can force the cuff inside the ankle. Reserve space
+  // for both layers only where there is a complete trouser leg.
+  const skin = doc.meshes
+    .flatMap((m) => m.primitives)
+    .find((p) => /_Body_\d+_SKIN/.test(doc.materials[p.material]?.name));
+  if (skin && radius[top] < 0.036) {
+    const a = skin.attributes.POSITION,
+      pos = stream(model, a);
+    for (let i = 0; i < pos.length; i += 3) {
+      const y = pos[i + 1] / scale,
+        h = y - top * ankle.step;
+      if (h > 0.068 || h < -0.065 || y < 0.059) continue;
+      const row = clamp(Math.round(y / ankle.step), rows - 1);
+      if (
+        cloth.subarray(row * columns, (row + 1) * columns).filter((r) => r > 0)
+          .length <
+        0.85 * columns
+      )
+        continue;
+      const x = pos[i] / scale,
+        dx = Math.abs(x) - ankle.x,
+        dz = pos[i + 2] / scale - ankle.z;
+      const d = Math.hypot(dx, dz / 1.18);
+      const blend =
+        clamp((0.068 - Math.abs(h)) / 0.042, 1) * clamp((y - 0.059) / 0.025, 1);
+      const tuck =
+        blend * clamp(1 - (radius[top] - 0.006) / Math.max(0.001, d), 0.59);
+      pos[i] -= scale * Math.sign(x) * dx * tuck;
+      pos[i + 2] -= scale * dz * tuck;
+    }
+    syncBounds(doc.accessors[a], pos);
+  }
+  for (const p of legs) {
+    const a = p.attributes.POSITION,
+      pos = stream(model, a);
+    for (let i = 0; i < pos.length; i += 3) {
+      const y = pos[i + 1] / scale,
+        h = y - top * ankle.step;
+      if (h > 0.064) continue;
+      const x = pos[i] / scale,
+        dx = Math.abs(x) - ankle.x,
+        dz = pos[i + 2] / scale - ankle.z;
+      const d = Math.hypot(dx, dz / 1.18);
+      if (d < 0.012) continue;
+      const row = clamp(Math.round(y / ankle.step), top);
+      let clearance = radius[row] || radius[top];
+      for (let t = Math.max(10, row - 3); t <= Math.min(top, row + 3); t++)
+        if (radius[t]) clearance = Math.min(clearance, radius[t]);
+      // Reserve another ring at the lip for low-poly trouser hems whose
+      // nearest edge can be several centimetres above the opening.
+      const blend = clamp((0.039 - h) / 0.043, 1);
+      const tuck = blend * clamp(1 - Math.max(0.015, clearance) / d, 1);
+      pos[i] -= scale * Math.sign(x) * dx * tuck;
+      pos[i + 2] -= scale * dz * tuck;
+    }
+    syncBounds(doc.accessors[a], pos);
   }
 }
 

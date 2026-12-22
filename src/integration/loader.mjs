@@ -167,6 +167,8 @@ function applyPS2(vrm) {
       o.visible = false;
       return;
     }
+    // The PS2 alpha test is for cutouts. Keep a visor's continuous transmission.
+    if (m.transparent && m.opacity < 1) return;
     if (!cache.has(m)) cache.set(m, ps2Material(m, keyLight, power));
     o.material = cache.get(m);
   });

@@ -47,6 +47,19 @@ module.exports = async function testLibrary(page) {
 
   await page.locator("#gallery .card").first().click();
   await ready();
+  // Section reset restores the loaded character, including non-zero slider
+  // values. Check both the controls and the saved project below.
+  const initial = fromTemplate("mika");
+  for (const [tab, label, key] of [["Face", "Eye size", "eyeSize"], ["Hair", "Volume", "hairVolume"]]) {
+    await page.click('[data-tab="' + tab + '"]');
+    const slider = page.getByRole("slider", { name: label, exact: true });
+    await slider.fill("40");
+    await ready();
+    assert.equal(await slider.inputValue(), "40");
+    await page.click("#reset");
+    await ready();
+    assert.equal(await slider.inputValue(), String(initial.values[key]));
+  }
   for (const [tab,index] of [["Hair",2],["Clothes",1]]) {
     await page.click('[data-tab="'+tab+'"]');
     const btn = page.locator('.rack button[aria-pressed=false]:has(img)').nth(index);
@@ -64,8 +77,6 @@ module.exports = async function testLibrary(page) {
   await page.click('[data-tab="Face"]');
   const brows = page.locator(".brow-colors");
   const hex = brows.locator("input");
-  await brows.getByRole("button", {name:"Match hair"}).click();
-  await ready();
   assert.equal(await brows.locator("[aria-pressed=true]").innerText(), "Match hair");
   await brows.getByRole("button", {name:"Dark Brown", exact:true}).click();
   await ready();
@@ -75,13 +86,14 @@ module.exports = async function testLibrary(page) {
   await ready();
   await page.click("#reset");
   await ready();
-  assert.equal(await hex.inputValue(), "");
+  assert.equal(await brows.locator("[aria-pressed=true]").innerText(), "Match hair");
   await page.click("#undo");
   await ready();
   assert.equal(await hex.inputValue(), "#a26439");
   const [save] = await Promise.all([page.waitForEvent("download"),page.click("#save")]);
   const buffer = fs.readFileSync(await save.path());
   const project = JSON.parse(buffer);
+  assert.deepEqual(project.values, initial.values);
   assert.equal(project.hat, "beret");
   assert.equal(project.hatColors.secondary, "#342a65");
   assert.equal(project.browColor, "#a26439");

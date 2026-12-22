@@ -1,3 +1,4 @@
+import { libraryUrl } from "../library-url.js";
 import { t } from "../i18n.js";
 import { recent, download } from "../projects.js";
 import { templates, fromTemplate } from "../templates.js";
@@ -125,7 +126,7 @@ export async function integration(dialog, lib) {
       model({
         name: m.name,
         recipe: fromTemplate(m.id),
-        portrait: "./library/templates/" + m.id + ".webp",
+        portrait: libraryUrl("templates/" + m.id + ".webp"),
       });
   }
   choose(engine);

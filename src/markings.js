@@ -57,6 +57,74 @@ export function markings(png, p, color) {
           );
       }
   }
+  if (style === "camo" || style === "grime") {
+    // Deterministic dry-brush edges keep exports and previews aligned.
+    let seed = 29317;
+    const rnd = () =>
+      (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296;
+    const strength = (p.paintStrength ?? 100) / 100;
+    const soot = [46, 40, 39],
+      moss = [79, 89, 54],
+      clay = [133, 96, 67];
+    function swipe(x, y, w, h, angle, fill, opacity, dirt = false) {
+      const c = Math.cos(angle),
+        s = Math.sin(angle);
+      dab(x, y, w, h, fill, angle, opacity * strength, 2.8, dirt ? 1 : 0.38);
+      for (let i = 0; i < 48; i++) {
+        const a = (rnd() - 0.5) * w,
+          b = (rnd() - 0.5) * h * 2;
+        dab(
+          x + a * c - b * s,
+          y + a * s + b * c,
+          w * (0.35 + rnd() * 0.46),
+          0.4 + rnd() * 1.35,
+          fill,
+          angle + 0.06 * (rnd() - 0.5),
+          strength * opacity * (dirt ? 0.12 : 0.32),
+          2,
+          0.5,
+        );
+      }
+    }
+    if (style === "camo") {
+      swipe(158, 169, 69, 18, -0.8, moss, 0.85);
+      swipe(130, 166, 48, 8, -0.86, soot, 0.93);
+      swipe(238, 165, 44, 17, 0.38, clay, 0.71);
+      swipe(284, 199, 54, 17, -0.79, moss, 0.8);
+      swipe(121, 252, 57, 14, -0.42, soot, 0.94);
+      swipe(139, 275, 55, 13, -0.6, moss, 0.89);
+      swipe(197, 253, 33, 9, -0.35, moss, 0.78);
+      swipe(279, 261, 65, 15, -0.64, moss, 0.94);
+      swipe(284, 282, 58, 10, -0.71, soot, 0.87);
+      swipe(235, 327, 36, 13, -0.87, moss, 0.8);
+    } else {
+      for (const [x, y, w, h, d] of [
+        [114, 255, 48, 25, -0.55],
+        [155, 170, 35, 22, 0.5],
+        [198, 263, 28, 11, -0.35],
+        [286, 269, 40, 24, 0.76],
+        [260, 299, 29, 12, 0.78],
+        [173, 326, 23, 12, 0.53],
+      ]) {
+        swipe(x, y, w, h, d, clay, 0.46, true);
+        swipe(x + 7, y - 3, w * 0.72, h * 0.56, d, soot, 0.49, true);
+        for (let i = 0; i < 78; i++) {
+          const r = 0.28 + 2.5 * rnd() ** 4;
+          dab(
+            x + (rnd() + rnd() - 1) * w * 1.4,
+            y + (rnd() + rnd() - 1) * h * 1.7,
+            r,
+            r * (0.6 + rnd()),
+            rnd() > 0.56 ? clay : soot,
+            d,
+            strength * rnd() * 0.79,
+            2,
+            0.24,
+          );
+        }
+      }
+    }
+  }
   for (const side of [-1, 1]) {
     const x = 200 + side * 76;
     if (style === "fawn") {

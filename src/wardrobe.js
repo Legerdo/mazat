@@ -9,6 +9,10 @@ const cuts = {
   "InnerBottom-6033165bcaaed190": "Both",
   "InnerBottom-c68071e856b5a4b9": "Both",
   "InnerTop-003": "Both",
+  "InnerTop-Service": "Both",
+  "InnerTop-SoftArmor": "Both",
+  "InnerTop-PlateCarrier": "Both",
+  "InnerTop-LoadedCarrier": "Both",
   "InnerTop-Initial_010": "Both",
 };
 export function fitFor(row) {
@@ -61,6 +65,41 @@ const outfits = new Set([
 // Older projects can have the full leather set in Tops with a second
 // skirt and belt underneath. Both finishes contain the same lower mesh.
 export function normalizeOutfit(p) {
+  // These two accessories were stored in Socks. Never substitute hosiery
+  // or re-enable a bundled outfit when the last separate is removed.
+  if (["Socks-110", "Socks-111"].includes(p.wear?.Socks)) {
+    const { Socks, ...wear } = p.wear;
+    p = { ...p, wear };
+    if (!Object.keys(wear).length) p.outfit = "none";
+    for (const field of ["tints", "textures"]) {
+      if (p[field]) p[field] = Object.fromEntries(
+        Object.entries(p[field]).filter(([key]) => !key.startsWith(Socks + ".")),
+      );
+    }
+  }
+  // Early urban tops used different UVs. Keep the rest of the outfit and
+  // discard only the retired material overrides when substituting a tee.
+  const top = p.wear?.Tops;
+  if (["Tops-Rib", "Tops-Compression", "Tops-Halter"].includes(top)) {
+    p = { ...p, wear: { ...p.wear, Tops: "Tops-Initial_1001" } };
+    for (const field of ["tints", "textures"]) {
+      if (p[field]) p[field] = Object.fromEntries(
+        Object.entries(p[field]).filter(([key]) => !key.startsWith(top + ".")),
+      );
+    }
+  }
+  // The bloused cut supersedes the original OCP trousers. Both use one
+  // material with the same three print channels and the same UV block.
+  if (p.wear?.Bottoms === "Bottoms-OCP") {
+    p = { ...p, wear: { ...p.wear, Bottoms: "Bottoms-Bloused" } };
+    for (const field of ["tints", "textures"]) {
+      if (p[field]) {
+        p[field] = Object.fromEntries(Object.entries(p[field]).map(
+          ([key, value]) => [key.replace(/^Bottoms-OCP\./, "Bottoms-Bloused."), value],
+        ));
+      }
+    }
+  }
   const wear = p.wear;
   const leather =
     wear?.Tops === corset || wear?.Tops === "Tops-a853f872f136a357";
@@ -160,11 +199,12 @@ function rank(row) {
           /legging/i,
         ]
       : [
-          /tee|t-shirt/i,
-          /halter|crop top|corset|set top/i,
+          /tee|t-shirt|raglan/i,
+          /halter|ribbed tank|crop top|corset|set top/i,
           /blouse/i,
+          /jersey/i,
           /shirt/i,
-          /sweater|knit|vest|pullover|cardigan/i,
+          /sweater|knit|vest|pullover|cardigan|mock neck|thermal/i,
           /hoodie/i,
           /blazer/i,
           /jacket|bomber|bolero|racing/i,
@@ -445,7 +485,7 @@ const finishesByCut = {
     1003: "Amber",
   },
   Bottoms: {
-    "010": "Denim",
+    // Classic jeans already include separate fabric, leather and metal colors.
     "011": "Olive",
     "012": "Azure",
     "020": "Charcoal",

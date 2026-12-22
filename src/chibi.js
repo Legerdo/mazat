@@ -300,16 +300,41 @@ export function chibi(model, values) {
       const pos = stream(model, a),
         face =
           node.name === "Face" || !!doc.materials[p.material].extras?.beard;
+      // The hood and cape share a material. Only
+      // its rigid head-bound strips should scale with the larger skull.
+      const cut = doc.materials[p.material].extras?.mazatFabric?.key;
+      const hood = cut === "Outerwear-Rain.0" || cut === "Outerwear-Ghillie.0";
+      const hoodJoints = hood && stream(model, p.attributes.JOINTS_0);
+      const headJoint = hood && doc.skins[node.skin].joints.indexOf(doc.extensions.VRMC_vrm.humanoid.humanBones.head.node);
       const targets = (p.targets ?? []).map((t) => stream(model, t.POSITION));
       for (let i = 0; i < pos.length; i += 3) {
         const x = pos[i],
           y = pos[i + 1],
           z = pos[i + 2],
           id = a + ":" + i / 3;
-        const v =
-          face || node.name === "Hair" || scalp.has(id)
+        let v;
+        if (hood && hoodJoints[4 * (i / 3)] === headJoint) {
+          v = map.head(x, y, z);
+          // Gather the lower sides of the enlarged hood above the sleeves.
+          const gather = smooth(Math.abs(v[0]), 0.075, 0.135);
+          const collar = 1 - smooth(v[1], 0.9, 0.984);
+          v[0] *= 1 - 0.27 * collar;
+          v[1] += Math.max(0, 0.922 - v[1]) * gather * 0.93;
+        } else if (hood) {
+          // A single cloth panel spans both torso and arms. Give it the
+          // extra sleeve clearance without shortening the free edge.
+          const lift = smooth(y * map.s, 1.2, 1.29) *
+            smooth(Math.abs(x) * map.s, 0.1, 0.21);
+          v = [
+            x * map.s * 0.72,
+            y * map.s * 0.695 + 0.022 * lift,
+            z * map.s * 0.81,
+          ];
+        } else {
+          v = face || node.name === "Hair" || scalp.has(id)
             ? map.head(x, y, z, face)
             : map.body(x, y, z, skin.has(id));
+        }
         // Transform expression endpoints, including blinks and vowels,
         // instead of applying the old face deltas to the larger eyes.
         for (const d of targets) {

@@ -1,13 +1,18 @@
+import { libraryUrl } from "./library-url.js";
 import { sculptSource } from "./sculpt.js";
 import { compose } from "./compose.js";
+import { PieceMeshError } from "./pieces.js";
 const cache = new Map();
-function load(file) {
+function load(file, refresh = false) {
+  if (refresh) cache.delete(file);
   if (!cache.has(file) && cache.size >= 56)
     cache.delete(cache.keys().next().value);
   if (!cache.has(file))
     cache.set(
       file,
-      fetch("../library/" + file)
+      fetch(libraryUrl(file, "../library/"), {
+        cache: refresh ? "reload" : file.endsWith(".json") ? "no-cache" : "default",
+      })
         .then(async (r) => {
           if (!r.ok) throw Error("Missing local asset: " + file);
           return new Uint8Array(await r.arrayBuffer());
@@ -19,7 +24,7 @@ function load(file) {
     );
   return cache.get(file);
 }
-async function build({ ticket, recipe }) {
+async function build({ ticket, recipe }, retry = true) {
   try {
     const lib =
       recipe.base === "import" && !recipe.tone && !recipe.hair
@@ -31,6 +36,17 @@ async function build({ ticket, recipe }) {
     });
     self.postMessage({ ticket, bytes, source }, [bytes.buffer]);
   } catch (e) {
+    // Retry the same selection once before the editor rolls back the edit.
+    // Keep unrelated textures, motion and rig data in the warm cache.
+    if (retry && e instanceof PieceMeshError && !next) {
+      try {
+        await Promise.all([load("pieces/index.json", true), load(e.file, true)]);
+        if (!next) return build({ ticket, recipe }, false);
+        return;
+      } catch (err) {
+        e = err;
+      }
+    }
     self.postMessage({ ticket, error: e.message });
   }
 }

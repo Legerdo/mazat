@@ -1,9 +1,10 @@
+import { libraryUrl } from "./library-url.js";
 import { t } from "./i18n.js";
 import { download } from "./projects.js";
 export function libraryBrowser(library, bytes) {
   const $ = (id) => document.getElementById(id);
   const stockBase = document.documentElement.dataset.stock;
-  const url = path => (stockBase && path.startsWith("stock/data/") ? stockBase : "./library/") + path;
+  const url = path => stockBase && path.startsWith("stock/data/") ? stockBase + path : libraryUrl(path);
   // Browsers ignore the download attribute on cross-origin links.
   $("items").onclick = async event => {
     const link = event.target.closest("a[download]");

@@ -1,3 +1,4 @@
+import { prints, printCuts } from "../src/patterns.js";
 import { bald, hairChoice, hairStyle } from "../src/hair.js";
 import {
   wardrobeCatalog,
@@ -153,6 +154,7 @@ server.tool(
               defaultTints: defaultTints(x),
               materials: surfaces(x),
               dyes: dyeOptions(x),
+              patterns: printCuts.includes(x.id) ? Object.keys(prints) : undefined,
               finishes: finishes(entries, x, body).map((r) => ({
                 id: r.id,
                 label: garmentName(r),

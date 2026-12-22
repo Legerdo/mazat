@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { resolve, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { printCuts, prints, printFile } from "../src/patterns.js";
 import { cast, brows, irises } from "../src/catalog.js";
 import { templates, fromTemplate } from "../src/templates.js";
 import { builds, physiques } from "../src/physiques.js";
@@ -45,6 +46,13 @@ export function checkLibrary(directory) {
   const lib = json("index.json");
   const pieces = wardrobeCatalog(json("pieces/index.json"));
   const ids = new Set(pieces.map((p) => p.id));
+  requireFile("patterns/hat/patrol.png");
+  requireFile("patterns/hat/fawn.png");
+  for (const pattern of Object.keys(prints)) {
+    requireFile("patterns/" + pattern + ".png");
+    requireFile(printFile("hat", pattern));
+    for (const id of printCuts) requireFile(printFile(id, pattern));
+  }
   for (const r of pieces) {
     const files = [
       r.zone?.file,
