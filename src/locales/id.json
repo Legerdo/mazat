@@ -1,4 +1,7 @@
 {
+  "VRM export": "Ekspor VRM",
+  "Preserve full body": "Pertahankan seluruh tubuh",
+  "Keep all skin under clothing in preview and export. Some poses may show clipping.": "Pertahankan seluruh kulit di balik pakaian saat pratinjau dan ekspor. Kulit mungkin menembus pakaian dalam pose tertentu.",
   "Try a sample": "Coba contoh",
   "Sample characters": "Contoh karakter",
   "Could not load the sample. Try again.": "Contoh gagal dimuat. Coba lagi.",

@@ -1,4 +1,7 @@
 {
+  "VRM export": "VRM dışa aktarma",
+  "Preserve full body": "Tüm vücudu koru",
+  "Keep all skin under clothing in preview and export. Some poses may show clipping.": "Önizlemede ve dışa aktarırken giysilerin altındaki tüm cildi korur. Bazı pozlarda cilt giysilerin dışına taşabilir.",
   "Try a sample": "Örnek dene",
   "Sample characters": "Örnek karakterler",
   "Could not load the sample. Try again.": "Örnek yüklenemedi. Tekrar deneyin.",

@@ -1,4 +1,7 @@
 {
+  "VRM export": "VRM 匯出",
+  "Preserve full body": "保留完整身體",
+  "Keep all skin under clothing in preview and export. Some poses may show clipping.": "預覽和匯出時保留衣物下的全部皮膚。某些姿勢下可能出現穿模。",
   "Try a sample": "試用範例",
   "Sample characters": "範例角色",
   "Could not load the sample. Try again.": "無法載入範例，請再試一次。",

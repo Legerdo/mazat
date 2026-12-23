@@ -64,7 +64,17 @@ for (const path of [
   "Start Studio.command",
   "package.json",
   "package-lock.json",
+  "AGENTS.md",
   "tools/create.mjs",
+  "tools/pieces.mjs",
+  "tools/qa-shirts.mjs",
+  "tools/bake-shirt-coverage.mjs",
+  "tools/shirt-model.mjs",
+  "tools/shirt-poses.mjs",
+  "tools/shirt-report.mjs",
+  "docs/shirt-qa.md",
+  "examples/wardrobe.json",
+  "docs/wardrobe-authoring.md",
   "tools/mcp.js",
   "examples/anime.json",
   ...[
@@ -95,12 +105,14 @@ for (const path of [
     "ps2-occlusion",
     "sculpt",
     "shading",
+    "shirt-fit",
     "strands",
     "templates",
     "traits",
     "wardrobe",
   ].map((x) => "src/" + x + ".js"),
   "src/wardrobe.json",
+  "src/shirt-coverage.json",
   "src/hairstyles.json",
   ".agents/skills/create-avatar/SKILL.md",
   ".agents/skills/edit-avatar-item/SKILL.md",
@@ -149,8 +161,10 @@ Choose New character for Chibi, Anime or PS2, or start with a template.
 Choose Open character to load a project, a VRM or a robot from Samples.
 Keep public/library with the editor. It contains the complete character and asset catalogs.
 
-For agents, install Node 22.12+ and run npm ci --omit=dev. Run node tools/create.mjs --list.
-Try node tools/create.mjs examples/sol.json to export Sol with a teal jacket.
+For agents, start with AGENTS.md. Install Node 22.12+ and run npm ci --omit=dev.
+Search fitted clothing with node tools/create.mjs --pieces hoodie --slot Tops
+Try node tools/create.mjs examples/wardrobe.json sora to export a dressed character.
+For engine delivery choose Integrate with agent and read the kit's AGENTS.md.
 The agent tools use the local files under src, tools and .agents. This archive includes
 the built visual editor. The website and editor build sources are separate.
 Keep the original model and its rights information. Only edit and redistribute authorized files.`);

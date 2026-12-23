@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import { printCuts, prints, printFile, setPrint } from "../src/patterns.js";
-import { Ray, Triangle, Vector3 } from "three";
+import { Matrix4, Quaternion, Ray, Triangle, Vector3 } from "three";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { decode, encode } from "fast-png";
@@ -18,7 +18,7 @@ import { traits, validateTraits, commsFor, fitFaceGear, neckWrap } from "../src/
 import { compose, editableParts, imageAt } from "../src/compose.js";
 import { readAvatar } from "../src/avatar.js";
 import { fitBrows, stream } from "../src/fit.js";
-import { resculpt, sculptSource } from "../src/sculpt.js";
+import { bindMatrices, resculpt, sculptSource } from "../src/sculpt.js";
 import { loadRig } from "../src/rig.js";
 
 const load = async (name) =>
@@ -104,6 +104,200 @@ test("poncho and lace panels have normalized weights without finger joints", asy
     checked++;
   }
   assert.equal(checked, 4);
+});
+
+test("exported hoodie clears strides with ordinary skinning and a close hem", async () => {
+  const { capture } = await import("./shirt-model.mjs");
+  const { poses, sweep } = await import("./shirt-poses.mjs");
+  const frames = await poses();
+  for (const body of ["Female", "Male"]) {
+    const model = await capture({ body, top: "Tops-Initial_050", bottom: "Bottoms-004" });
+    assert.deepEqual(model.rolls, []);
+    for (const { slot, weights, indices, tri, pos } of model.parts) {
+      let hem = 0, waist = 0;
+      const height = new Matrix4().fromArray(model.binds, 16 * model.joints.leftUpperLeg)
+        .invert().elements[13];
+      for (const i of new Set(tri)) {
+        const y = pos[3*i+1] / height;
+        if (y < 0.95) hem = Math.max(hem, Math.abs(pos[3*i]));
+        if (y >= 1 && y < 1.1) waist = Math.max(waist, Math.abs(pos[3*i]));
+        let total = 0;
+        for (let k = 4 * i; k < 4 * i + 4; k++) {
+          assert.ok(indices[k] < model.binds.length / 16 && weights[k] >= 0);
+          total += weights[k];
+        }
+        assert.ok(Math.abs(total - 1) < 0.001);
+      }
+      if (slot === "Tops") assert.ok(hem > 0 && hem < waist * 1.14, body + " flared hem");
+    }
+    const enabled = sweep(model, frames);
+    for (const [i, frame] of frames.entries()) {
+      if (["Bind", "Walk", "Standing", "Crossed idle", "Run", "Strafe"].includes(frame.label))
+        assert.ok(enabled[i] <= 10, body + " " + frame.label);
+    }
+  }
+});
+
+test("T-shirt covers the underarms in exported motion without clipping off the hands", async () => {
+  const { capture } = await import("./shirt-model.mjs");
+  const { poses, sweep } = await import("./shirt-poses.mjs");
+  const frames = await poses(true);
+  for (const body of ["Female", "Male"]) {
+    const model = await capture({ body, top: "Tops-001", bottom: "Bottoms-004", arms: true });
+    const skin = model.parts.find(p => p.slot === "Skin");
+    assert.ok(skin.tri.some(i => skin.pos[3*i] > 0.55));
+    assert.ok(skin.tri.some(i => skin.pos[3*i] < -0.55));
+    const scores = sweep(model, frames);
+    for (const [i, frame] of frames.entries())
+      if (["Bind", "Standing", "Breathing"].includes(frame.label))
+        assert.ok(scores[i] <= 10, body + " " + frame.label);
+  }
+});
+
+test("each top has a motion mask for both fitted bodies", async () => {
+  const { outfits } = await import("./shirt-model.mjs");
+  const { shirtContact } = await import("../src/shirt-fit.js");
+  for (const { top, body } of outfits()) {
+    const contact = shirtContact([{ slot: "Tops", id: top }], body === "Male" ? "Rimor" : "Astrid");
+    assert.equal(typeof contact, "function", body + " " + top);
+  }
+});
+
+test("the soccer jersey stays above the waistband in exported idle and stride poses", async () => {
+  const { capture } = await import("./shirt-model.mjs");
+  const { poses, sweep } = await import("./shirt-poses.mjs");
+  const frames = (await poses()).filter(({ label }) =>
+    ["Bind", "Crossed idle", "Standing", "Walk", "Run", "Strafe"].includes(label),
+  );
+  for (const body of ["Female", "Male"]) {
+    const model = await capture({ body, top: "Tops-Football", bottom: "Bottoms-004" });
+    const scores = sweep(model, frames);
+    frames.forEach(({ label, frame }, i) =>
+      assert.ok(scores[i] <= 10, body + " " + label + " frame " + frame),
+    );
+  }
+});
+
+test("the Solar racing jersey retains torso skin between its openings", async () => {
+  const { capture } = await import("./shirt-model.mjs");
+  const model = await capture({
+    body: "Female", top: "Tops-115126bfcfd4b272", bottom: "Bottoms-004", torso: true,
+  });
+  const { pos, tri, uv, png } = model.parts.find(p => p.slot === "Skin");
+  const { data, width, height, channels } = decode(png);
+  let visible = 0;
+  for (let i = 0; i < tri.length; i += 3) {
+    const ids = tri.subarray(i, i + 3);
+    const avg = (a, stride, offset) =>
+      ids.reduce((sum, k) => sum + a[k * stride + offset], 0) / 3;
+    const y = avg(pos, 3, 1);
+    if (y < 0.9 || y > 1.3 || Math.abs(avg(pos, 3, 0)) > 0.14) continue;
+    const col = Math.floor(avg(uv, 2, 0) * width);
+    const row = Math.floor(avg(uv, 2, 1) * height);
+    if (channels === 3 || data[4 * (row * width + col) + 3] >= 128) visible++;
+  }
+  // The original blanket mask retained 748 out of 2,042 samples.
+  assert.ok(visible >= 1500, "Only " + visible + " torso samples survived");
+});
+
+test("full body keeps skin indices and alpha, even under the seamless suit", async () => {
+  const skin = async (recipe) => {
+    const model = readAvatar(await compose(recipe, lib, load));
+    const { doc } = model;
+    const node = doc.nodes.find((n) => n.name === "Body" && n.mesh != null);
+    const mesh = doc.meshes[node.mesh].primitives.find((p) =>
+      /_Body_\d+_SKIN/.test(doc.materials[p.material].name));
+    const image = decode(imageAt(model, mesh.material));
+    return {
+      indices: stream(model, mesh.indices).slice(),
+      transparent: image.channels === 4 && image.data.some((a, i) => i % 4 === 3 && a < 128),
+    };
+  };
+  for (const base of ["Astrid", "Rimor"]) {
+    const p = sculptStarter(base);
+    p.tints = {};
+    p.wear.Tops = "Tops-115126bfcfd4b272";
+    p.wear.Bottoms = "Bottoms-004";
+    if (base === "Rimor") p.wear.InnerTop = "InnerTop-Initial_010";
+    const reference = await skin({ ...p, outfit: "none", wear: {} });
+    const normal = await skin(p);
+    assert.ok(normal.transparent || normal.indices.length < reference.indices.length);
+    assert.deepEqual(await skin({ ...p, preserveFullBody: true }), {
+      indices: reference.indices,
+      transparent: false,
+    });
+    assert.deepEqual(await skin(p), normal, "switching back must restore the fitted export");
+    assert.throws(() => validate({ ...p, preserveFullBody: "false" }, lib), /body export/);
+  }
+});
+
+test("the lining in both male tie blazers clears the waistband through a stride", async () => {
+  const { capture } = await import("./shirt-model.mjs");
+  const { poses, sweep } = await import("./shirt-poses.mjs");
+  const frames = (await poses()).filter(f => ["Walk", "Run"].includes(f.label));
+  for (const top of ["Tops-133", "Tops-134"]) {
+    const model = await capture({ body: "Male", top, bottom: "Bottoms-004" });
+    const scores = sweep(model, frames);
+    for (const [i, f] of frames.entries())
+      assert.ok(scores[i] <= 10, top + " " + f.label + " frame " + f.frame);
+  }
+});
+
+test("shirt fronts stay on their own side when thighs cross in the breathing idle", async () => {
+  const clips = JSON.parse(new TextDecoder().decode(await load("motion/index.json")));
+  const clip = clips.find((c) => c.id === "kawaii-idle-01");
+  const data = new Float32Array((await load("motion/" + clip.id + ".bin")).buffer);
+  const stride = (clip.bones.length + Number(clip.offset)) * 4;
+  for (const [base, top] of [
+    ["Ella", "Tops-Initial_050"],
+    ["Ella", "Tops-001"],
+    ["Rimor", "Tops-Initial_050"],
+  ]) {
+    const p = sculptStarter(base);
+    p.wear = { Tops: top, Bottoms: "Bottoms-004" };
+    p.tints = {};
+    const model = readAvatar(await compose(p, lib, load));
+    const { doc } = model;
+    const body = doc.nodes.find((n) => n.name === "Body");
+    const skin = doc.skins[body.skin];
+    const binds = bindMatrices(model, skin);
+    // Work in pelvis space. Only the two thigh rotations can fold the
+    // centre of the hem across itself, regardless of the parent's pose.
+    const legs = new Map();
+    for (const bone of ["leftUpperLeg", "rightUpperLeg"]) {
+      const index = skin.joints.indexOf(doc.extensions.VRMC_vrm.humanoid.humanBones[bone].node);
+      const pivot = new Vector3().setFromMatrixPosition(
+        new Matrix4().fromArray(binds, index * 16).invert(),
+      );
+      const rotation = new Quaternion().fromArray(data, 30 * stride + 4 * clip.bones.indexOf(bone));
+      legs.set(index, { pivot, rotation });
+    }
+    const { x: radius, y: height } = legs.values().next().value.pivot;
+    let checked = 0;
+    for (const q of doc.meshes[body.mesh].primitives) {
+      if (doc.materials[q.material].extras?.mazatFabric?.slot !== "Tops") continue;
+      const pos = stream(model, q.attributes.POSITION);
+      const weights = stream(model, q.attributes.WEIGHTS_0);
+      const joints = stream(model, q.attributes.JOINTS_0);
+      for (const i of new Set(stream(model, q.indices))) {
+        const v = new Vector3().fromArray(pos, i * 3);
+        if (v.y > height || v.z < radius || Math.abs(v.x) > radius * 0.7) continue;
+        const posed = new Vector3();
+        for (let j = i * 4; j < i * 4 + 4; j++) {
+          const leg = legs.get(joints[j]);
+          const u = v.clone();
+          if (leg) u.sub(leg.pivot).applyQuaternion(leg.rotation).add(leg.pivot);
+          posed.addScaledVector(u, weights[j]);
+        }
+        if (Math.abs(v.x) > 0.01)
+          assert.ok(posed.x * v.x > 0, `${base} ${top}: ${v.x} crossed to ${posed.x}`);
+        else
+          assert.ok(posed.z > v.z * 0.8, `${base} ${top}: centre pulled inward`);
+        checked++;
+      }
+    }
+    assert.ok(checked > 5, `${base} ${top} sampled ${checked} front vertices`);
+  }
 });
 
 test("seamless suit takes the masked body surface and keeps its dye channel", async () => {

@@ -87,6 +87,7 @@ export function openingFit(model, unit) {
       const delta = v.clone().sub(hit),
         clearance = hood ? 8 : sweater ? 5.4 : 4;
       if (collar && v.z > 0) delta.x *= ramp((Math.abs(v.x) - 11) / 27);
+      if (cut === "Mesh") delta.x *= ramp((Math.abs(v.x) - 62) / 34);
       if (delta.length() > clearance) {
         const move = blend * (1 - clearance / delta.length());
         v.clone()

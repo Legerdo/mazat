@@ -10,7 +10,7 @@ using UnityEngine;
 public static class MazatVerify
 {
     [Serializable] class Kit { public Model[] models; }
-    [Serializable] class Model { public string id, style; public Lighting light; }
+    [Serializable] class Model { public string id, style; public Lighting light; public bool castShadows; }
     [Serializable] class Lighting { public float azimuth, elevation, intensity; }
 
     // MToon10 uses its own LightMode, skipped by the standard URP forward pass.
@@ -109,6 +109,15 @@ public static class MazatVerify
         key.color = new Color32(255, 250, 244, 255);
         // Match the studio's 1.85 / pi key and 1.35 / pi diffuse fill.
         key.intensity = 1.85f / Mathf.PI * entry.light.intensity / 100f;
+        if (entry.castShadows)
+        {
+            key.shadows = LightShadows.Soft;
+            key.shadowStrength = .75f;
+            // Keep the template's world-scale bias off this portrait light.
+            key.GetUniversalAdditionalLightData().usePipelineSettings = false;
+            key.shadowBias = .25f;
+            key.shadowNormalBias = 0f;
+        }
         key.transform.rotation = Quaternion.Euler(entry.light.elevation, 180 - entry.light.azimuth, 0);
         RenderSettings.ambientMode = AmbientMode.Flat;
         RenderSettings.ambientLight = new Color(.665f, .665f, .68f);
@@ -126,6 +135,12 @@ public static class MazatVerify
         var tone = profile.Add<Tonemapping>();
         tone.mode.Override(TonemappingMode.None);
         AssetDatabase.AddObjectToAsset(tone, profile);
+        var vignette = profile.Add<Vignette>();
+        vignette.intensity.Override(0f);
+        AssetDatabase.AddObjectToAsset(vignette, profile);
+        var bloom = profile.Add<Bloom>();
+        bloom.intensity.Override(0f);
+        AssetDatabase.AddObjectToAsset(bloom, profile);
         EditorUtility.SetDirty(profile);
         AssetDatabase.SaveAssetIfDirty(profile);
         neutral.sharedProfile = profile;

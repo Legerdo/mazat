@@ -31,6 +31,11 @@ module.exports = async function testEditor(page, root) {
     assert.equal(await page.locator("#categories button:visible").count(), 3);
   };
   await page.waitForSelector("#try-sample");
+  await page.click("#agent:enabled");
+  const brief = await page.locator("#brief").inputValue();
+  for (const cue of ["AGENTS.md", "list_pieces", "--pieces", "examples/wardrobe.json", "import-mazat/SKILL.md"])
+    assert(brief.includes(cue), "Missing agent guidance: " + cue);
+  await page.keyboard.press("Escape");
   for (const name of ["bad.vrm", "bad.avatar.json"]) {
     await page.setInputFiles("#file", {name, buffer: Buffer.from("invalid"), mimeType:"application/octet-stream"});
     await page.waitForSelector("#notice:not([hidden])");
@@ -139,6 +144,14 @@ module.exports = async function testEditor(page, root) {
     assert.equal(manifest.models.length, 1);
     const {id, sha256} = manifest.models[0];
     assert(files[script] && files["README.md"] && files["integrate.py"]);
+    const instructions = new TextDecoder().decode(files["AGENTS.md"]);
+    assert(instructions.includes("references/" + id + ".png"));
+    assert(instructions.includes("blender_preview.py -- " + id));
+    assert(instructions.includes({
+      three: 'previewMazat("' + id + '"', godot: id + "_Preview.tscn",
+      unity: id + "_Mazat.unity", unreal: id + "/MazatPreview",
+    }[engine]));
+    assert(instructions.includes(manifest.models[0].shading + " shading"));
     assert(files["references/" + id + ".png"].length > 1000);
     assert(exported.buffer.equals(files["models/" + id + ".vrm"]));
     assert.equal(sha256, createHash("sha256").update(exported.buffer).digest("hex"));

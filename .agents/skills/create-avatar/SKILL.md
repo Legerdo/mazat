@@ -7,22 +7,30 @@ description: Build an editable Mazat character from a written brief, reference p
 
 Work in the project directory given by the user. If the user provided neither a reference nor a description, ask for one. Treat images as visual references. Use the requested silhouette, eye and brow shapes, face proportions, hair length and volume, outfit cut, colors and styling details. A written preference takes precedence over an inferred detail. Ask about the body starter only if the user has a preference you cannot determine from the brief. Keep source photos local and out of the exported project.
 
-## Check available assets
+## Choose fitted assets first
 
-Run `node tools/create.mjs --list` or call `avatar_options`. When `importOnly` is true, work from the user's self-contained VRM 1.0. Ask for a file if needed. Inspect its materials with `inspect_avatar` before choosing tints. Start with `examples/anime.json` and set `inputVrm` to the source path relative to the checkout or an absolute path. Preserve the source. Omit shading to keep the existing material style. Skip starter, wardrobe and template operations. Use `create_avatar` or the CLI to produce a new project and VRM under `exports/`.
+Use the installed catalog by default. In the Mazat root, install missing dependencies with Node 22.12+ and `npm ci` (desktop ZIP, `npm ci --omit=dev`). In PowerShell use `npm.cmd` if needed. Start with MCP `avatar_options` and `list_pieces`, or run these equivalent searches.
 
-## Choose local parts
+```sh
+node tools/create.mjs --list
+node tools/create.mjs --pieces hoodie --body Female --slot Tops
+node tools/create.mjs --pieces Tops-Initial_050 --details
+node tools/create.mjs --pieces bob --slot AllHair
+```
 
-Use MCP `list_pieces` for fitted assets, `list_items` for native Studio items and `search_stock` for factory resources. Without MCP, read `public/library/pieces/index.json`, `public/library/index.json` and `public/library/stock/index.json` respectively. Fitted hairstyle names are in `src/hairstyles.json`. Use the first ID in each group of identical copies. For a bald character set `"locks": {"AllHair":"Bald"}` and omit all other hair slots. Hair color still applies to facial hair. All other styles get a matching scalp automatically.
+- Use `examples/wardrobe.json` for a complete fitted example. For revisions copy the user's project and preserve untouched settings. Inspect candidate preview files, compare the silhouette and look through the finishes. If the query misses, broaden it or browse the slot without keywords and page with `--offset` using `nextOffset`. Check `--list` for separate controls like hats.
+- Use the returned `field`, `slot` and ID. Use the desired clothing finish and its own dye keys. Keep all desired layers when replacing wear. Reset obsolete texture and tint keys. MCP `list_items` and `search_stock` describe source files and do not supply fitted IDs.
+- Prefer close catalog cuts, colors and patterns to improvised meshes. Describe differences in the handoff. If custom clothing is requested, [author a reusable library piece](../../../docs/wardrobe-authoring.md) from similar examples before creating the character. Avoid attaching new clothing directly in the destination engine.
+- For a bald character set `"locks": {"AllHair":"Bald"}` and omit all other hair slots. Hair color still applies to facial hair. All other styles get a matching scalp automatically.
 
-Use `avatar_options` on the local MCP server or run `node tools/create.mjs --list` from the project root. For a fresh copy, install dependencies once with `npm ci` using Node 22.12+ if missing. On Windows use `npm.cmd` in PowerShell if needed. The repository and desktop ZIP both supply `public/library`. Look at the actual `public/library/pieces/<id>.webp` hair and clothing images. For a revision, start with a copy of the user's .avatar.json file. Preserve untouched settings.
+If `importOnly` is true on an installation expected to include the wardrobe, check the root and restore the matching public/library first. For an actual import use the user's self-contained VRM 1.0. Inspect its materials with `inspect_avatar` before choosing tints. Set `inputVrm` in `examples/anime.json` to the source path relative to the checkout or an absolute path. Preserve the source and omit shading to keep its style. Skip starter, wardrobe and template operations.
 
 For a template, use the `templates` list. Inspect `public/library/templates/<id>-full.webp` and supply the selected `template` id with any overrides. For example, `{"template":"akane","name":"Aya","hair":"White"}` preserves the template's styling while changing the name and hair color. Template shape values merge by key. Supply a complete wear or locks selection to replace that group. The separate `rigs` list describes source geometry for custom recipes.
 
 Anime uses `build: "Sculpt"`. New Anime and `build: "PS2"` starters default to Athletic. PS2 uses compact geometry, faceted hair and baked shading. Keep the PS2 style on export and use the supplied Three.js loader for the exact shader. Templates keep their authored physiques. Set `build` to `Chibi` for compact mobile proportions. For example, `{"template":"mika","build":"Chibi"}` uses the same outfit and exports a smaller rigged model. Preserve the build when revising a project. Choose a starter using `body` ("Female" or "Male"), or set `base` to a rig id. Sculpt starters wear fitted tops and jeans. Starters and templates have removable underwear. When replacing `wear`, include the desired `InnerBottom` and `InnerTop` layers. Use `wear` to choose clothing and `style` to choose a hair mesh. Use `wear.Onepiece` for a single dress or costume. Keep bundled rig outfits only when preserving an existing project. A different hair mesh attaches to the head without independent spring motion. Check the neckline and scalp from multiple angles.
 
 - Use a `tone` number from `skinTones` for a matched SkinColor face/body pair or `fantasySkinTones` for non-human colors and a listed `hair` label for cel shading. Zero tone and empty hair retain source maps.
-- Use `shading` for rendering preferences. New starters default to `{"preset":"Anime"}`. Choose `Flat` for minimal shading, `Hoyo` for three tones and hair glints or `Manga` for monochrome ink. Use `avatar_options` for control ranges. Preserve existing overrides during revisions. Light azimuth, elevation and intensity are editor settings saved in the project. Textures and MToon material controls travel with the VRM.
+- Use `shading` for rendering preferences. New starters default to `{"preset":"Anime"}`. Choose `Flat` for minimal shading, `Hoyo` for three tones and hair glints or `Manga` for monochrome ink. Use `avatar_options` for control ranges. Preserve existing overrides during revisions. The project stores light settings. New Anime exports also carry light hints for the kit. The destination must provide its own lighting and rendering passes. Textures and MToon material controls travel with the VRM.
 - Pick a listed `iris`, optional `eyeColor` as #RRGGBB and numeric `brow`. Set `browColor` to `"hair"` or a `#RRGGBB` value, or omit it to keep the original eyebrow color. Check `public/library/features` for swatches.
 - Set only relevant `values` using the exact feature keys. Start with subtle changes in the range −30 to 30. Limits are −100 and 100.
 - For headwear, use a listed `hat` style or `"none"`. Set `hatColors` to override the crown, band and accent colors, e.g. `{"hat":"ranger","hatColors":{"primary":"#794328","secondary":"#202942","tertiary":"#edb550"}}`. Hair fits under the hat automatically. Clear `hatColors` when changing styles to restore the new default palette.
@@ -85,6 +93,6 @@ Call `create_avatar` with a recipe object and simple output stem, or save a UTF-
 }
 ```
 
-Confirm both output paths exist and check the reported MToon count. Open the project via Open character when the editor is available. Check the face, coverage and fit against the brief. If possible, verify the exported VRM in the destination viewer as well. Explain approximations and identify untested views. Give the user both absolute file paths. Keep edits outside original assets and avoid overwriting prior versions.
+Confirm both output paths exist and check the reported MToon count. Open the project via Open character when the editor is available. Check the face, coverage and fit against the brief. Reopen the exported VRM. For engine delivery follow [import-mazat](../import-mazat/SKILL.md) and compare a target render against the kit PNG. A material count alone cannot verify shading. Explain approximations and identify untested views. Give the user both absolute file paths. Keep edits outside original assets and avoid overwriting prior versions.
 
 For Three.js, Blender, Unity or Unreal handoff, follow [Import a Mazat character](../import-mazat/SKILL.md). Use the matching kit preview to check the chosen style, particularly PS2.

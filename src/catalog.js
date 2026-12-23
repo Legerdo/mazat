@@ -248,6 +248,11 @@ export function validate(p, lib) {
   )
     throw Error("Unknown starter or incompatible outfit.");
   validateTraits(p);
+  if (p.preserveFullBody !== undefined && typeof p.preserveFullBody !== "boolean")
+    throw Error("Invalid body export setting.");
+  if (p.preserveFullBody && (p.base === "import" ||
+      (p.outfit !== "none" && !Object.keys(p.wear ?? {}).length)))
+    throw Error("Use a fitted Mazat project to preserve the full body.");
   if (p.nipples !== undefined && typeof p.nipples !== "boolean")
     throw Error("Invalid body detail setting.");
   if (p.sculpt !== undefined) {

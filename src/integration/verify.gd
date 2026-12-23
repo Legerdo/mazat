@@ -1,7 +1,7 @@
 extends SceneTree
 
 # Instance the imported resource so the saved preview keeps its link on reimport.
-func preview(id: String, actor: Node3D, light: Dictionary) -> bool:
+func preview(id: String, actor: Node3D, light: Dictionary, shadows: bool) -> bool:
 	var file := "res://Mazat/" + id + "_Preview.tscn"
 	if FileAccess.file_exists(file):
 		return true
@@ -25,6 +25,9 @@ func preview(id: String, actor: Node3D, light: Dictionary) -> bool:
 		height = max(height, (transform_in_stage * mesh.get_aabb()).end.y)
 	key.rotation_degrees = Vector3(-light.elevation, light.azimuth, 0)
 	key.light_energy = light.intensity / 100.0
+	key.shadow_enabled = shadows
+	if shadows:
+		key.directional_shadow_max_distance = 8.0
 	key.light_color = Color("#fffaf4")
 	camera.position = Vector3(0, height * 0.67, height * 1.53)
 	camera.fov = 27
@@ -60,7 +63,7 @@ func _initialize():
 				if mat is ShaderMaterial and mat.shader and "MToon" in mat.shader.resource_path:
 					toon += 1
 		var blink = player and player.has_animation("blink")
-		if not actor.get("vrm_meta") or actor.find_children("*", "Skeleton3D", true, false).is_empty() or not toon or (model.blink and not blink) or not preview(id, actor, model.light):
+		if not actor.get("vrm_meta") or actor.find_children("*", "Skeleton3D", true, false).is_empty() or not toon or (model.blink and not blink) or not preview(id, actor, model.light, model.get("castShadows", false)):
 			failed = true
 		else:
 			print("MAZAT OK ", id, " MToon ", toon, "/", count, " blink ", blink)

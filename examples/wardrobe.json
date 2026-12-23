@@ -1,0 +1,13 @@
+{
+  "template": "mika",
+  "name": "Sora",
+  "wear": {
+    "InnerTop": "InnerTop-005",
+    "InnerBottom": "InnerBottom-001",
+    "Tops": "Tops-Initial_050",
+    "Bottoms": "Bottoms-004",
+    "Shoes": "Shoes-007"
+  },
+  "tints": { "Tops-Initial_050.0.primary": "#236761" },
+  "shading": { "preset": "Anime" }
+}

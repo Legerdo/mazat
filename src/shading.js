@@ -112,9 +112,23 @@ function region(name) {
   )
     return "clothing";
 }
-export function surface(name, s) {
+// Keep the original slider scale on saved projects. Calibrate the default
+// Slate palette to the Anime study, with headroom for stronger shadows.
+function animeShade(tint, channel, strength) {
+  const neutral = [130, 137, 159][channel] / 255 +
+    presets.Anime.warmth / 100 * [0.22, -0.045, -0.22][channel];
+  const target = [0.175, 0.207, 0.294][channel];
+  const value = Math.min(1, target * (tint / neutral) ** 2.2);
+  const anchor = presets.Anime.clothing / 100;
+  return strength < anchor
+    ? 1 - (1 - value) * strength / anchor
+    : value * (1 - 0.8 * (strength - anchor) / (1 - anchor));
+}
+
+export function surface(name, s, anime = false) {
   const group = region(name);
   if (!s || !group) return;
+  const fabric = anime && group === "clothing";
   const strength = s[group] / 100;
   const warm = s.preset === "Manga" ? 0 : s.warmth / 100;
   const shade = (s.preset === "Manga" ? "#141414" : s.color)
@@ -123,10 +137,18 @@ export function surface(name, s) {
       const tint =
         parseInt(c, 16) / 255 +
         [warm * 0.22, -Math.abs(warm) * 0.045, -warm * 0.22][k];
-      return 1 - strength * (1 - Math.min(1, Math.max(0, tint)) ** 2.2);
+      const channel = Math.min(1, Math.max(0, tint));
+      return fabric ? animeShade(channel, k, strength) : 1 - strength * (1 - channel ** 2.2);
     });
   // Raise the light cutoff on skin so the eyes and nose stay readable.
   const shift = 1 - (2 * s.threshold) / 100;
+  if (fabric) return {
+    shadeColorFactor: shade,
+    shadingToonyFactor: 0.984,
+    shadingShiftFactor: shift - 0.145 * (1 - Math.abs(shift)) / 0.9,
+    outlineColorFactor: [0.005, 0.004, 0.009],
+    outlineWidthFactor: 0.00118 * s.outline / 100,
+  };
   return {
     shadeColorFactor: shade,
     shadingToonyFactor: group === "skin" ? 0.9 : 0.965,
@@ -135,9 +157,9 @@ export function surface(name, s) {
     outlineWidthFactor: (0.0008 * s.outline) / 100,
   };
 }
-export function shadeMaterial(m, s) {
+export function shadeMaterial(m, s, anime = false) {
   const t = m.extensions?.VRMC_materials_mtoon;
-  const props = surface(m.name || "", s);
+  const props = surface(m.name || "", s, anime && !!m.extras?.mazatFabric);
   if (s?.preset === "Manga") {
     const pbr = m.pbrMetallicRoughness;
     if (pbr?.baseColorFactor) {

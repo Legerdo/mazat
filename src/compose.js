@@ -24,6 +24,7 @@ import { celFabric, solarFabric } from "./cel.js";
 import { assemble, shape, refineFace, fitBrows, stream } from "./fit.js";
 import { loadRig, preparedBase } from "./rig.js";
 import { fitArmband, fitCuffs, fitWaist } from "./layers.js";
+import { shirtContact } from "./shirt-fit.js";
 import { pieces, dress } from "./pieces.js";
 import { validate, findModel, naturalLip, skinFor } from "./catalog.js";
 
@@ -232,8 +233,32 @@ function tintSkin(data, channels, sample, hex) {
     data[i + 2] = b[data[i + 2]];
   }
 }
-function faceColor(png, hex, key, strength, compact, tint) {
+// Light touch. Bake a small highlight and two tapered marks in the shared
+// face UVs. Leave bridge normals alone so side lighting can't form a streak.
+function noseDetail(data, channels) {
+  const soft = (a, b, d) => {
+    const t = Math.max(0, Math.min(1, (d - a) / (b - a)));
+    return 1 - t * t * (3 - 2 * t);
+  };
+  for (let y = 664; y < 692; y++) {
+    for (let x = 496; x < 528; x++) {
+      const u = Math.abs(x + 0.5 - 512), v = y + 0.5 - 676;
+      const tip = soft(0.3, 1.2, Math.hypot(u / 4, (v + 7) / 2.8));
+      const base = soft(0.7, 1.16, Math.hypot(u / 14, (v - 10 + u * 0.22) / 4.2));
+      const mark = soft(0.45, 1.2, Math.hypot((u - 10) / 4.5, (v - 8 + (u - 10) * 0.22) / 1.65));
+      for (let k = 0; k < 3; k++) {
+        const i = (y * 1024 + x) * channels + k;
+        const value = (data[i] / 255) ** 2.2;
+        const shade = 1 - base * [0.17, 0.24, 0.25][k] - mark * [0.3, 0.38, 0.4][k];
+        const shine = Math.min(value * [0.38, 0.45, 0.51][k], 0.21);
+        data[i] = Math.round(255 * Math.min(1, value * shade + tip * shine * 0.73) ** (1 / 2.2));
+      }
+    }
+  }
+}
+function faceColor(png, hex, key, strength, compact, tint, anime) {
   if (compact) key += "/chibi";
+  if (anime) key += "/light-touch";
   if (dyed.has(key)) return dyed.get(key);
   const { width, height, data, channels } = decode(png);
   if (width !== 1024 || height !== 1024 || channels < 3) return png;
@@ -276,6 +301,7 @@ function faceColor(png, hex, key, strength, compact, tint) {
           data[cheek + k] * (1 - mask * depth * [0.62, 1, 0.84][k]),
         );
     }
+  if (anime) noseDetail(data, channels);
   const color = hex && hex.match(/\w\w/g).map((s) => parseInt(s, 16));
   if (color)
     lipColor(
@@ -385,6 +411,30 @@ export function editableParts(doc) {
     body: doc.nodes.some((n) => n.name === "Body"),
   };
 }
+// The carrier atlas in tools/bake-carriers.mjs puts the large cloth panels
+// and shoulder straps on separate islands from the hardware. Stock MToon
+// viewers can suppress ink on that hardware with a vertex width mask.
+function carrierInk(doc, chunks, length) {
+  const carriers = doc.materials.filter(m =>
+    /^(Outerwear|InnerTop)-(LoadedCarrier|PlateCarrier)\.0$/.test(m.extras?.mazatFabric?.key)
+  );
+  if (!carriers.length) return length;
+  const width = 128, data = new Uint8Array(width * width);
+  for (let y = 6; y < 114; y++) {
+    data.fill(255, y * width, y * width + 60);
+    if (y < 93) data.fill(255, y * width + 92, y * width + 107);
+  }
+  const png = encode({ data, width, height: width, channels: 1, depth: 8 });
+  const offset = (length + 3) & ~3;
+  chunks.push(new Uint8Array(offset - length), png);
+  const bufferView = doc.bufferViews.push({ buffer: 0, byteOffset: offset, byteLength: png.length }) - 1;
+  const source = doc.images.push({ bufferView, mimeType: "image/png" }) - 1;
+  const index = doc.textures.push({ source }) - 1;
+  for (const m of carriers)
+    m.extensions.VRMC_materials_mtoon.outlineWidthMultiplyTexture = { index };
+  return offset + png.length;
+}
+
 export async function compose(p, lib, load, beforeSculpt) {
   p = normalizeHair(normalizeOutfit(p));
   validate(p, lib);
@@ -427,6 +477,9 @@ export async function compose(p, lib, load, beforeSculpt) {
   );
   const model = readAvatar(fitted.packed || assembled.slice()),
     { doc, binary } = model;
+  const contact = p.preserveFullBody ? undefined : shirtContact(fitted.garments, rig, p.build);
+  const anime = shading?.preset === "Anime" && p.build !== "PS2" &&
+    p.build !== "Chibi" && (!imported || doc.asset.extras?.mazatStyle === "Anime");
   if (doc.images?.some((img) => img.uri && !img.uri.startsWith("data:")))
     throw Error("Use a self-contained VRM with embedded images.");
   if (fitted.collar) {
@@ -453,7 +506,7 @@ export async function compose(p, lib, load, beforeSculpt) {
     color = lib.hair.find((h) => h.label === p.hair);
   for (const [i, m] of doc.materials.entries()) {
     if (!m.pbrMetallicRoughness?.baseColorTexture) {
-      shadeMaterial(m, shading);
+      shadeMaterial(m, shading, anime);
       continue;
     }
     const key = m.extras?.mazatFabric?.key;
@@ -485,6 +538,7 @@ export async function compose(p, lib, load, beforeSculpt) {
         shading?.skin ?? 100,
         p.build === "Chibi",
         skin.fantasy && skin.color,
+        anime,
       );
     if (skin && !imported && /_FaceEyeline_/.test(name))
       image = eyelids(
@@ -521,6 +575,8 @@ export async function compose(p, lib, load, beforeSculpt) {
       const detail = p.build !== "Chibi" && !!p.nipples;
       const key = JSON.stringify([
         suit,
+        !!p.preserveFullBody,
+        p.build,
         detail,
         p.toenails,
         customHarness,
@@ -545,6 +601,8 @@ export async function compose(p, lib, load, beforeSculpt) {
           detail,
           p.toenails,
           suit,
+          p.preserveFullBody,
+          suit ? undefined : contact,
         );
         if (!overrides) skins.set(key, image);
       } else image = skins.get(key);
@@ -573,7 +631,7 @@ export async function compose(p, lib, load, beforeSculpt) {
           shading?.hair ?? 100,
         );
     }
-    shadeMaterial(m, shading);
+    shadeMaterial(m, shading, anime);
     if (color && p.locks?.AllHair !== bald && /_HairBack_/.test(name)) {
       image = fitted.cap;
       paint = color.color;
@@ -626,17 +684,25 @@ export async function compose(p, lib, load, beforeSculpt) {
   }
   if (!imported) refineFace(model);
   if (
-    ((p.wear?.Tops || fitted.garments?.some((r) => r.shell)) &&
-      p.wear?.Bottoms) ||
+    (!imported && p.wear?.Tops) ||
+    (fitted.garments?.some((r) => r.shell) && p.wear?.Bottoms) ||
     p.wear?.AccessoryWaist
-  )
-    fitWaist(model, changes, rig, fitted.waist);
+  ) {
+    fitWaist(model, changes, rig, fitted.waist, p.textures, { preserveFullBody: p.preserveFullBody, contact });
+  }
   if (p.wear?.AccessoryBand === "AccessoryBand-Band" && !imported)
     fitArmband(model, changes, rig);
   if (p.wear?.Shoes && p.wear?.Bottoms && !imported)
     fitCuffs(model, changes, rig);
   if (shading) {
-    if (["Hoyo", "Manga"].includes(shading.preset))
+    if (doc.asset.extras) delete doc.asset.extras.mazatAnime;
+    if (anime) {
+      const { outline, clothing, azimuth, elevation, intensity } = shading;
+      doc.asset.extras = {
+        ...doc.asset.extras, mazatStyle: "Anime",
+        mazatAnime: { outline, clothing, light: { azimuth, elevation, intensity } },
+      };
+    } else if (["Hoyo", "Manga"].includes(shading.preset))
       doc.asset.extras = { ...doc.asset.extras, mazatStyle: shading.preset };
     else if (doc.asset.extras) delete doc.asset.extras.mazatStyle;
   }
@@ -669,7 +735,8 @@ export async function compose(p, lib, load, beforeSculpt) {
     sculpt(model, findModel(p.base).body, p.sculpt);
   } else {
     shape(model, p.values);
-    if (p.wear?.Bottoms) fitDrape(model, false);
+    if (p.wear?.Bottoms || (p.build === "Chibi" && p.wear?.Tops))
+      fitDrape(model, false);
   }
   const hood = ["Outerwear-Ghillie", "Outerwear-Rain"].includes(p.wear?.Outerwear);
   if (!imported && (hood || enabled(p.hat) || p.comms === "headset"))
@@ -703,7 +770,9 @@ export async function compose(p, lib, load, beforeSculpt) {
     }
     if (!portrait) delete doc.extensions.VRMC_vrm.meta.thumbnailImage;
   }
-  const packed = packAvatar(doc, [binary], binary.length, portrait);
+  const chunks = [binary];
+  const length = anime && !imported ? carrierInk(doc, chunks, binary.length) : binary.length;
+  const packed = packAvatar(doc, chunks, length, portrait);
   const result = changes.size ? replaceTextures(packed, changes) : packed;
   if (p.build === "PS2") return ps2Avatar(result, p, imageAt);
   return p.build === "Chibi" ? mobileAvatar(result) : result;

@@ -165,6 +165,31 @@ function tailor(cut, src, rig) {
         p[i] *= 1 + (sport ? -0.054 : 0.057) * arm;
         p[i + 1] += unit * (Math.max(0, 1060 - y) * (sport ? 0.45 : 0.26));
         p[i + 2] *= 1 + (sport ? -0.035 : 0.045) * waist;
+        if (sport && y < 950 && p[i + 2] > 0) {
+          // The front center dips through the last two rows of the piping.
+          // Ease those rows into the neighboring panel without lifting the sides.
+          const center = Math.max(0, 1 - x / 70);
+          p[i + 1] += unit * center * clamp((950 - y) / 80) * 4;
+        }
+      }
+    }
+    if (sport) {
+      // Shortening the original tee moved heavily thigh-weighted rings up
+      // above the belt. Rebind there before the shared hip blend is applied.
+      const [, , , joints, weights] = a;
+      const { hips, spine, leftUpperLeg, rightUpperLeg } = torso[rig];
+      for (let i = 0; i < p.length / 3; i++) {
+        const y = p[3 * i + 1] / unit;
+        if (y >= 990) continue;
+        const t = clamp((y - 908) / 100);
+        const blend = 0.66 * t * t * (3 - 2 * t);
+        // Retain an even lift across the front when seated. Blend across
+        // both legs at the center instead of picking a leg on the seam.
+        const front = clamp((p[3 * i + 2] / unit - 40) / 60);
+        const lift = 0.35 * front * clamp((940 - y) / 54);
+        const left = 0.5 + 0.5 * Math.tanh(p[3 * i] / (unit * 100));
+        joints.splice(4 * i, 4, hips, spine, leftUpperLeg, rightUpperLeg);
+        weights.splice(4 * i, 4, 1 - blend - lift, blend, lift * left, lift * (1 - left));
       }
     }
     return baby ? bindEdge(a, (i) => p[i * 3 + 1] / unit - 990, 10) : a;
@@ -232,8 +257,17 @@ function tailor(cut, src, rig) {
         if (sleeveless) {
           const side = 122 - x + Math.max(0, 1280 - y) * 0.19;
           const arm = Math.max(side, 1104 - y);
-          const neck = (back ? 1244 : 1189) + (x * x) / 65;
-          return Math.min(neck - y, arm);
+          // One continuous scoop across the shoulder. Switching between two
+          // parabolas at z=0 left a notch and pinched the binding on each side.
+          const dz = z + 28;
+          const front = clamp((dz + 22) / 32);
+          const radius = Math.hypot(
+            x, Math.max(0, dz) * 0.39, (y - 1295) * (1.45 - 1.05 * front),
+          );
+          // Match the apparent width of the tape through the shallow front arc.
+          const neck = (radius - 55) /
+            (1 + (0.25 - 0.7 * front) * (1 - clamp(x / 55)));
+          return Math.min(neck, arm);
         }
         return (back ? 1280 + x * 0.34 : 1253 + (x * x) / 65) - y;
       },
@@ -296,12 +330,18 @@ function print(cut, colors, map, zone) {
   emit(map, encode({ width: size, height: size, channels: 4, data }));
   emit(zone, encode({ width: size, height: size, channels: 1, data: zones }));
 }
-const fit = {};
-for (const rig of ["Astrid", "Rimor"])
-  fit[rig] = openingFit(
-    await loadRig(lib, load, rig),
-    rig === "Rimor" ? 0.00117 : 0.001,
+const fit = {}, torso = {};
+for (const rig of ["Astrid", "Rimor"]) {
+  const model = await loadRig(lib, load, rig);
+  fit[rig] = openingFit(model, rig === "Rimor" ? 0.00117 : 0.001);
+  const { doc } = model;
+  const skin = doc.skins[doc.nodes.find(n => n.name === "Body" && n.mesh != null).skin];
+  const joint = name => skin.joints.indexOf(doc.extensions.VRMC_vrm.humanoid.humanBones[name].node);
+  torso[rig] = Object.fromEntries(
+    ["hips", "spine", "leftUpperLeg", "rightUpperLeg"].map(name => [name, joint(name)]),
   );
+  if (Math.min(...Object.values(torso[rig])) < 0) throw Error("Missing torso joint");
+}
 for (const [cut, label, src, palette] of tops) {
   const id = "Tops-" + cut,
     map = id + ".png",
@@ -344,6 +384,28 @@ for (const [cut, label, src, palette] of tops) {
       file = id + "-0" + rig + ".bin";
     if (["Mesh", "Cutoff", "Bardot"].includes(cut))
       fit[rig](cut, a);
+    if (cut === "Mesh") {
+      // Project the chest print after fitting. The source UVs bunch up
+      // along the centerline, pinching the central star and both numerals.
+      const [pos, , uv] = a;
+      const unit = rig === "Rimor" ? 0.00117 : 0.001;
+      for (let i = 0; i < pos.length / 3; i++) {
+        // Flatten the last bit of the Henley's raised collar above the shoulder.
+        const y = pos[3 * i + 1] / unit;
+        const shoulder = rig === "Rimor" ? 1274 : 1280;
+        if (y > shoulder && Math.abs(pos[3 * i]) < 90 * unit)
+          pos[3 * i + 1] = unit * (shoulder + 5 * Math.tanh((y - shoulder) / 5));
+        const u = uv[2 * i] * 1024, v = uv[2 * i + 1] * 1024;
+        const blend = clamp((622 - v) / 130) * clamp((v - 312) / 32) *
+          clamp((122 - Math.abs(u - 512)) / 52);
+        if (blend > 0) {
+          uv[2 * i] += blend * (512 + pos[3 * i] * 0.88 / unit - u) / 1024;
+          const chest = clamp((390 - v) / 18) * clamp((v - 330) / 22);
+          const projected = 364 + (1154 - pos[3 * i + 1] / unit) * 0.82;
+          uv[2 * i + 1] += blend * chest * (projected - v) / 1024;
+        }
+      }
+    }
     if (!a.every((stream) => stream.every(Number.isFinite)))
       throw Error("Invalid mesh " + file);
     emit(

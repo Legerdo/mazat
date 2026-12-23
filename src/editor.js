@@ -316,34 +316,19 @@ async function instructions() {
       if (response.ok) root = (await response.json()).root;
     }
   } catch {}
-  if (lib?.importOnly) {
-    brief = [
-      "Help me edit a self-contained VRM 1.0 character in Mazat. Ask for the file and the changes if needed.",
-      "Project directory: " + root,
-      "Read " +
-        root +
-        "/.agents/skills/edit-avatar-item/SKILL.md. Inspect the model before choosing materials.",
-      "Use " +
-        root +
-        "/tools/mcp.js or node tools/create.mjs with an inputVrm recipe. Keep the source intact and verify the new files under exports.",
-    ].join("\n");
-    return;
-  }
+  const imported = lib?.importOnly;
   brief = [
-    "Build an editable anime avatar for me in Mazat. Use the description or reference images I provide. If I have not included either, ask for them.",
+    imported
+      ? "Edit my self-contained VRM 1.0 in Mazat. Inspect its materials first. Preserve the source and shading unless I request changes. Use an inputVrm recipe."
+      : "Build an editable character in Mazat from my description or references. For revisions start from my saved .avatar.json and preserve untouched choices.",
     webSamples ? "Use a local Mazat checkout. If needed, clone https://github.com/maravillalabs/mazat.git and run npm ci." : "Project directory: " + root,
-    "Read " +
-      root +
-      "/.agents/skills/create-avatar/SKILL.md and " +
-      root +
-      "/.agents/skills/edit-avatar-item/SKILL.md.",
-    "Use " +
-      root +
-      "/public/library/index.json and the available templates. Use the local MCP server at " +
-      root +
-      "/tools/mcp.js or run node tools/create.mjs from the project directory.",
-    "Search fitted parts with list_pieces. Use list_items or search_stock for source files only. Without MCP, read public/library/pieces/index.json and src/hairstyles.json. Use locks.AllHair = Bald for no hair.",
-    "Use build Sculpt for Anime, PS2 for low-poly retro characters, or Chibi for compact proportions. Anime and PS2 default to Athletic. Match the visible shape, face, hair, outfit and palette using the closest available parts. Keep MToon and choose paired SkinColor textures. Export a new .avatar.json project and .vrm under exports. Verify both, give me the paths, and describe any approximations.",
+    "Read AGENTS.md and .agents/skills/" + (imported ? "edit-avatar-item" : "create-avatar") + "/SKILL.md there. Use local tools/mcp.js or node tools/create.mjs.",
+    ...(!imported ? [
+      "Use the fitted library. Search avatar_options and list_pieces or run node tools/create.mjs --list and --pieces [query]. Inspect candidate previews, then use --pieces ID --details for finishes and dye keys. See examples/wardrobe.json.",
+      "Match with existing cuts, layers and colors. Describe any approximations. Only create custom clothes when requested, as reusable Mazat library items based on similar cuts. Keep the outfit in Mazat.",
+      "Use build Sculpt for Anime, Chibi for compact proportions or PS2 for retro. Keep MToon.",
+    ] : []),
+    "Save a new .avatar.json and .vrm under exports. Check both and return their paths. For engine delivery follow .agents/skills/import-mazat/SKILL.md, use the matching integration kit and compare a target render with the reference PNG. Report unverified checks.",
   ].join("\n");
 }
 function agentDialog() {
@@ -875,6 +860,11 @@ bind("export", () => {
   if (!output) return;
   const { doc, binary } = output;
   doc.extensions.VRMC_vrm.meta.name = recipe.name.trim();
+  // Light-only edits do not rebuild the mesh.
+  if (doc.asset.extras?.mazatAnime && recipe.shading) {
+    const { azimuth, elevation, intensity } = shadingFor(recipe);
+    doc.asset.extras.mazatAnime.light = { azimuth, elevation, intensity };
+  }
   const portrait =
     recipe.base === "import" ||
     doc.extensions.VRMC_vrm.meta.thumbnailImage != null

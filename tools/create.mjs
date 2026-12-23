@@ -1,3 +1,4 @@
+import { listPieces, pieceArgs } from "./pieces.mjs";
 import { prints, printCuts, printHats } from "../src/patterns.js";
 import { traits } from "../src/traits.js";
 import {
@@ -9,7 +10,7 @@ import {
 } from "../src/physiques.js";
 import { hairStyle, hairColors, normalizeHair } from "../src/hair.js";
 import { defaultTints, normalizeOutfit, wardrobeCatalog, fabrics } from "../src/wardrobe.js";
-import { presets, ranges, shadowColors } from "../src/shading.js";
+import { presets, ranges, shadowColors, shadingFor } from "../src/shading.js";
 import { readFile, writeFile, mkdir, mkdtemp, rm } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -88,14 +89,15 @@ export async function availableOptions() {
       choices: Object.fromEntries(Object.entries(prints).map(([k, [label]]) => [k, label])),
       usage: 'Set patterns by equipped piece ID, e.g. {"Tops-OCP":"tiger","hat":"tiger"}. Omit for the original fabric.',
     },
+    preserveFullBody: "Optional boolean for fitted characters. Set true to keep all skin beneath clothes in the VRM. This can expose clipping in motion.",
     fittedParts:
-      "Use list_pieces with body, slot or query. wear maps slots to fitted IDs, locks maps hair IDs. Use locks.AllHair = Bald by itself to remove hair. Scalp color follows hair automatically. Select a finish ID in wear, then use that finish's dyes[].key for Primary/Secondary/Tertiary hex tints or PNG textures. materials[].key edits a whole surface. Omit unwanted slots. Use outfit none for no clothes.",
+      "Search with node tools/create.mjs --pieces [query] [--slot Tops] [--body Female] or MCP list_pieces. Use --pieces ID --details before choosing materials. wear maps slots to fitted IDs, locks maps hair IDs. Use locks.AllHair = Bald by itself to remove hair. Scalp color follows hair automatically. Select a finish ID in wear, then use that finish's dyes[].key for Primary/Secondary/Tertiary hex tints or PNG textures. materials[].key edits a whole surface. Omit unwanted slots. Use outfit none for no clothes.",
     shading: {
       presets,
       ranges,
       shadowColors,
       usage:
-        'Use shading: { preset: "Anime" } with optional control overrides. Scene light settings are project-only.',
+        'Use shading: { preset: "Anime" } with optional control overrides. Use a Mazat integration kit for the target renderer and check its light against the reference PNG.',
     },
     skinTones: lib.skins.map((s, i) => [i + 1, s.color]),
     fantasySkinTones: fantasyTones.map(({ value, color }) => [value, color]),
@@ -183,6 +185,7 @@ export async function createCharacter(input, stem = "avatar") {
       key !== "paintStrength" &&
       key !== "toenails" &&
       key !== "nipples" &&
+      key !== "preserveFullBody" &&
       !(key === "source" && recipe.base === "import")
     )
       throw Error("Unknown field: " + key);
@@ -252,6 +255,11 @@ export async function createCharacter(input, stem = "avatar") {
       project: projectPath,
       vrm,
       bytes: bytes.length,
+      build: doc.asset.extras?.mazatBuild ?? recipe.build,
+      shading: doc.asset.extras?.mazatStyle ?? shadingFor(recipe)?.preset ?? "Source MToon",
+      engineHandoff:
+        "File checks only. For engine work use Home → Integrate with agent with this VRM. For Blender select Three.js and run blender_preview.py from the kit. Compare a target render with references/. Read " +
+        path.join(root, ".agents/skills/import-mazat/SKILL.md"),
       mtoon: doc.materials.filter((m) => m.extensions?.VRMC_materials_mtoon)
         .length,
     };
@@ -266,12 +274,21 @@ if (
 ) {
   try {
     const [file, stem] = process.argv.slice(2);
-    if (!file)
-      throw Error(
-        "Usage: node tools/create.mjs --list | recipe.json [output-name]",
-      );
+    const usage = [
+      "node tools/create.mjs --list",
+      "node tools/create.mjs --pieces [query] [--slot Tops] [--body Male|Female] [--offset 24] [--details]",
+      "node tools/create.mjs recipe.json [output-name]",
+      "Start with AGENTS.md and examples/wardrobe.json. Use --pieces ID --details for finishes and dye keys.",
+    ].join("\n");
+    if (!file) throw Error(usage);
+    if (file === "--help") {
+      console.log(usage);
+      process.exit(0);
+    }
     const result =
-      file === "--list"
+      file === "--pieces"
+        ? await listPieces(pieceArgs(process.argv.slice(3)))
+        : file === "--list"
         ? await availableOptions()
         : await createCharacter(
             JSON.parse((await readFile(file, "utf8")).replace(/^\uFEFF/, "")),

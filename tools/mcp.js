@@ -1,16 +1,4 @@
-import { prints, printCuts } from "../src/patterns.js";
-import { bald, hairChoice, hairStyle } from "../src/hair.js";
-import {
-  wardrobeCatalog,
-  defaultTints,
-  fitFor,
-  fits,
-  garmentName,
-  surfaces,
-  finishes,
-  dyeOptions,
-  cutName,
-} from "../src/wardrobe.js";
+import { listPieces } from "./pieces.mjs";
 import {
   readFile,
   mkdir,
@@ -56,7 +44,7 @@ async function save(name, data) {
 }
 server.tool(
   "list_items",
-  "Search native Studio items. File and thumbnail paths are relative to public/library.",
+  "Source files only. For a character recipe use list_pieces. Native Studio files are not fitted wear IDs.",
   { query: z.string().default("") },
   async ({ query }) => {
     const { items } = JSON.parse(
@@ -75,7 +63,7 @@ server.tool(
 );
 server.tool(
   "search_stock",
-  "Search local factory resource labels and return source and PNG layer paths relative to public/library",
+  "Raw resources only. For wearable clothing or hair use list_pieces first.",
   {
     query: z.string(),
     offset: z.number().int().nonnegative().default(0),
@@ -100,77 +88,15 @@ server.tool(
 );
 server.tool(
   "list_pieces",
-  "Browse fitted cuts and hair. Use a finish ID in wear, and that finish’s dye keys in tints or textures. Hair IDs go in locks.",
+  "Start here for every outfit and hairstyle. Search fitted Mazat assets and inspect preview images before choosing. Use a finish ID in wear, and that finish’s dye keys in tints or textures. Hair IDs go in locks.",
   {
     slot: z.string().default(""),
+    compact: z.boolean().default(false),
     body: z.enum(["Female", "Male"]).optional(),
     query: z.string().default(""),
     offset: z.number().int().nonnegative().default(0),
   },
-  async ({ slot, offset, body, query }) => {
-    const entries = wardrobeCatalog(
-      JSON.parse(
-        await readFile(
-          path.join(root, "public/library/pieces/index.json"),
-          "utf8",
-        ),
-      ),
-    );
-    entries.push({ id: bald, slot: "AllHair", label: bald });
-    const matches = entries.filter(
-      (x) =>
-        !x.hidden &&
-        (!slot || x.slot.toLowerCase() === slot.toLowerCase()) &&
-        fits(x, body) &&
-        [
-          x.id,
-          ...(x.parts
-            ? [garmentName(x), cutName(x)]
-            : [hairStyle(x).label, hairStyle(x).group, x.label]),
-          ...(x.parts ? surfaces(x).map((m) => m.label) : []),
-        ]
-          .join(" ")
-          .toLowerCase()
-          .includes(query.toLowerCase()),
-    );
-    matches.sort((a, b) => hairStyle(a).order - hairStyle(b).order);
-    const seen = new Set();
-    const found = matches.filter((x) => {
-      const id = x.parts ? (x.family ?? x.id) : hairChoice(x).ids[0];
-      if (seen.has(id)) return false;
-      seen.add(id);
-      return true;
-    });
-    return reply({
-      slots: [...new Set(entries.map((x) => x.slot))],
-      total: found.length,
-      items: found.slice(offset, offset + 24).map((x) => ({
-        id: x.id,
-        label: x.parts ? cutName(x) : hairStyle(x).label,
-        slot: x.slot,
-        ...(x.parts
-          ? {
-              fit: fitFor(x),
-              defaultTints: defaultTints(x),
-              materials: surfaces(x),
-              dyes: dyeOptions(x),
-              patterns: printCuts.includes(x.id) ? Object.keys(prints) : undefined,
-              finishes: finishes(entries, x, body).map((r) => ({
-                id: r.id,
-                label: garmentName(r),
-                dyes: dyeOptions(r),
-                materials: surfaces(r),
-              })),
-            }
-          : {
-              group: hairStyle(x).group,
-              aliases: hairStyle(x).ids.filter((id) => id !== x.id),
-            }),
-        field: x.parts ? "wear" : "locks",
-        preview: x.id === bald ? null : path.join(root, "public/library/pieces", x.id + ".webp"),
-      })),
-    });
-  },
+  async options => reply(await listPieces(options)),
 );
 server.tool(
   "inspect_avatar",
@@ -229,7 +155,7 @@ server.tool(
 );
 server.tool(
   "create_avatar",
-  "Build a local editable character and a verified VRM from a recipe using avatar_options",
+  "Build an editable Mazat project and VRM using fitted IDs from list_pieces. Recolor existing cuts before authoring any new clothes. Engine delivery requires the integration kit and a visual check.",
   {
     recipe: z.record(z.string(), z.unknown()),
     stem: z

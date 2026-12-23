@@ -1,4 +1,7 @@
 {
+  "VRM export": "تصدير VRM",
+  "Preserve full body": "الاحتفاظ بالجسم كاملًا",
+  "Keep all skin under clothing in preview and export. Some poses may show clipping.": "إظهار الجلد بالكامل تحت الملابس في المعاينة والتصدير. قد يخترق الجلد الملابس في بعض الوضعيات.",
   "Try a sample": "جرّب مثالًا",
   "Sample characters": "شخصيات تجريبية",
   "Could not load the sample. Try again.": "تعذّر تحميل المثال. حاول مجددًا.",

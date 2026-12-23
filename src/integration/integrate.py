@@ -6,9 +6,11 @@ import os
 from pathlib import Path
 import re
 import shutil
+import ssl
 import subprocess
 import sys
 import tempfile
+import urllib.error
 import urllib.request
 import zipfile
 
@@ -54,8 +56,19 @@ def dependency(url, checksum):
         print("Downloading", url, flush=True)
         with tempfile.TemporaryDirectory(dir=kit) as tmp:
             tmpfile = Path(tmp) / "download"
-            with urllib.request.urlopen(url, timeout=120) as response, tmpfile.open("wb") as stream:
-                shutil.copyfileobj(response, stream)
+            try:
+                with urllib.request.urlopen(url, timeout=120) as response, tmpfile.open("wb") as stream:
+                    shutil.copyfileobj(response, stream)
+            except urllib.error.URLError as exc:
+                # Windows may have a usable trust chain even when Python does not.
+                if sys.platform != "win32" or not isinstance(exc.reason, ssl.SSLCertVerificationError):
+                    raise
+                curl = Path(os.environ["SystemRoot"]) / "System32" / "curl.exe"
+                require(curl.is_file(), "Download the pinned archive and supply --dependency PATH")
+                print("Python certificate check failed. Retrying with Windows curl.", flush=True)
+                subprocess.run([str(curl), "-q", "--silent", "--show-error", "--fail",
+                                "--proto", "=https", "--location", "--max-time", "120",
+                                "--output", str(tmpfile), url], check=True)
             require(digest(tmpfile) == checksum, "Unexpected dependency checksum")
             tmpfile.replace(file)
     require(digest(file) == checksum, "Dependency does not match the pinned upstream build")

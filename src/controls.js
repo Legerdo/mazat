@@ -87,7 +87,7 @@ export function resetSection(p, initial, tab) {
       "browColor",
     ],
     Hair: ["style", "hair", "locks"],
-    Body: ["tone", "build"],
+    Body: ["tone", "build", "preserveFullBody"],
     Clothes: ["eyewear", "eyewearColors", "covering", "coveringColors", "hat", "hatColors", "optics", "opticsRaised", "comms", "earrings", "toenails", "outfit", "wear", "patterns", "textures", "tints"],
   };
   for (const k of keys[tab])
@@ -939,6 +939,23 @@ export function panel(root, tab, p, lib, parts, change, upload) {
         set("build"),
         "build-options",
       );
+      if (p.outfit === "none" || Object.keys(p.wear ?? {}).length) {
+        heading("VRM export");
+        const toggle = node("label", "skin-detail", "Preserve full body");
+        const input = node("input", "");
+        input.type = "checkbox";
+        input.id = "preserve-full-body";
+        input.checked = !!p.preserveFullBody;
+        input.setAttribute("aria-describedby", "body-export-note");
+        input.onchange = () => change((q) => {
+          if (input.checked) q.preserveFullBody = true;
+          else delete q.preserveFullBody;
+        });
+        toggle.append(input);
+        const note = node("p", "outfit-note", "Keep all skin under clothing in preview and export. Some poses may show clipping.");
+        note.id = "body-export-note";
+        root.append(toggle, note);
+      }
     }
     const sculptEnabled =
       stock && usesSculpt(p.build) && parts.face && parts.body;

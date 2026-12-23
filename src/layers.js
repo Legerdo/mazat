@@ -1,6 +1,7 @@
 import { decode, convertIndexedToRgb } from "fast-png";
 import { bandProfile } from "./equipment.js";
 import { stream, syncBounds } from "./fit.js";
+import { coverUnderarms, nestWaist } from "./shirt-fit.js";
 
 // A cylindrical depth map around the waist. Distances are in Astrid's
 // bind-space metres. Both fitted rigs use the same garment topology.
@@ -339,15 +340,16 @@ function profile(model, primitive, file, map, scale) {
   return files.get(file);
 }
 
-export function fitWaist(model, maps, rig, parts) {
+export function fitWaist(model, maps, rig, parts, textures, body = {}) {
+  coverUnderarms(model, maps, rig, coverage, body);
   const garments = parts.filter((part) => !part.belt);
   if (garments.some((p) => p.outer) && garments.some((p) => !p.outer))
-    fitLayer(model, maps, rig, garments, false);
+    fitLayer(model, maps, rig, garments, false, textures, body);
   // A belt rides on top of the fitted shirt hem and the waistband. Measure
   // the deformed shirt again because it depends on the particular bottoms.
   if (parts.some((p) => p.belt)) fitLayer(model, maps, rig, parts, true);
 }
-function fitLayer(model, maps, rig, parts, beltPass) {
+function fitLayer(model, maps, rig, parts, beltPass, textures, body) {
   const { doc } = model,
     scale = rig === "Rimor" ? 1.17 : 1;
   const layers = [];
@@ -358,7 +360,7 @@ function fitLayer(model, maps, rig, parts, beltPass) {
     const outer = beltPass ? partInfo.belt : partInfo.outer;
     const { attributes, material } = primitive;
     let part;
-    if (beltPass && partInfo.outer) {
+    if (beltPass && !partInfo.belt) {
       part = new Float32Array(rows * columns);
       project(
         part,
@@ -375,11 +377,21 @@ function fitLayer(model, maps, rig, parts, beltPass) {
     for (let i = 0; i < part.length; i++)
       depth[i] = Math.max(depth[i], part[i]);
     layers.push({
+      primitive,
       pos: stream(model, attributes.POSITION),
       attributes,
       accessor: doc.accessors[attributes.POSITION],
       outer,
     });
+  }
+  const trousers = !beltPass && !parts.some(({primitive}) =>
+      doc.materials[primitive.material].extras?.mazatFabric?.skirt);
+  if (trousers) {
+    nestWaist(model, layers, scale, top, bottom, (x, y, z) => {
+      const row = Math.round(ring(y));
+      const col = wrap(Math.round(angle(x, z-centerZ)));
+      return row * columns + col;
+    }, columns, textures, body);
   }
   // Leave room for the cel outline and motion. Cap the correction so
   // outlying trim can't turn a fitted sleeve or a belt into a bulge.
@@ -387,9 +399,12 @@ function fitLayer(model, maps, rig, parts, beltPass) {
   let peak = 0;
   for (let i = 0; i < field.length; i++) {
     if (!top[i] || !bottom[i]) continue;
+    // Short cuts end at the high points of the waistband. Allow slightly
+    // more clearance there without widening the bottom of a long shirt.
+    const band = trousers ? clamp((Math.floor(i / columns) - ring(0.85)) / 10, 1) : 0;
     field[i] = clamp(
-      bottom[i] + (beltPass ? 0.018 : 0.011) - top[i],
-      beltPass ? 0.046 : 0.085,
+      bottom[i] + (beltPass ? 0.018 : 0.011 + band * 0.006) - top[i],
+      beltPass ? 0.046 : trousers ? 0.018 + band * 0.016 : 0.085,
     );
     peak = Math.max(peak, field[i]);
   }

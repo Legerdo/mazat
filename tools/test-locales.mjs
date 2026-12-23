@@ -36,6 +36,9 @@ test("every supported translation has matching keys and placeholders", async () 
       "Home carousel",
       "New character",
       "Export VRM",
+      "Preserve full body",
+      "VRM export",
+      "Keep all skin under clothing in preview and export. Some poses may show clipping.",
       "Integrate with agent",
       "Get integration kit",
     ])

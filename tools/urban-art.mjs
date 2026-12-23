@@ -93,7 +93,7 @@ export function artwork(cut) {
         });
       crest(599, 198, 0.96);
       panel("M404 207L415 194H443L433 201H418L414 207Z", 1, 3);
-      const seven = "M451 234H573V251L510 344H478L539 253H474V267H451Z";
+      const seven = "M454 241H570V260L513 344H479L537 260H454Z";
       seam(seven, 7, 1, 2);
       panel(seven, 1, 3);
       group("translate(512 760) scale(1.22 1.14) translate(-512 -234)", () => {
@@ -334,8 +334,13 @@ export function artwork(cut) {
         seam("M338 401L321 608", 5, 1, 3);
       });
       digits(512, 389, 1.16);
-      for (let i = -2; i <= 2; i++)
-        star(512 + 26 * i, 353 + 2 * i * i, i === 0 ? 12 : 7, 2);
+      // Leave clear fabric between the binding, star row and chest number.
+      for (let i = -2; i <= 2; i++) {
+        const size = i === 0 ? 1 : 0.76;
+        group("translate(" + (512 + 24 * i) + " " + (364 - i * i) + ") scale(" + size + ")", () =>
+          panel("M0 -10L2.8 -3.2L10 -3L4.5 1.8L6.2 9L0 5L-6.2 9L-4.5 1.8L-10 -3L-2.8 -3.2Z", 1, 2),
+        );
+      }
       // Rear panel is split at the spine.
       for (let x of [201, 823]) digits(x, 343, 1.58);
       bar(572, 546, 51, 24, 1, 3);

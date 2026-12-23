@@ -8,25 +8,44 @@ function smooth(x, a, b) {
   return u * u * (3 - 2 * u);
 }
 
-// In a deep hip bend the front hem needs to travel with the thighs. Stock
-// skirts are weighted mostly to the pelvis here. Keep the waistband, seams,
-// sleeve ends and bones outside the hip/leg group on their original weights.
+// A loose front reaches farther from the axis of thigh rotation, so it
+// needs a wider strip of fabric following the pelvis when the legs cross.
+// Ease back into the stride at the sides and below the hip crease.
+function shirtFlex(x, y, z, inside, split) {
+  const stride = smooth(y, 1.14, 0.84);
+  // Keep the seat anchored higher than the front and spread the centre
+  // across both thighs. A narrow parting here pinches the cloth in idle.
+  const front = smooth(z, -0.7, 0.8);
+  const center = smooth(Math.abs(x), 1.28, 0);
+  if (split) return stride * (0.44 + 0.15 * front) * (1 - 0.55 * center) * 1.47;
+  const lift = inside ? 0 : front * (0.15 + 0.29 * center * smooth(y, 1, 0.89));
+  return stride * (0.44 + lift) * (1 - 0.55 * center);
+}
+
+// In a deep hip bend the front hem needs to travel with the thighs.
+// Keep sleeves and rigid accessories on their original joints.
 export function fitDrape(model, sculpted) {
   const { doc } = model;
   const body = doc.nodes.find((n) => n.name === "Body" && n.mesh != null);
   const skin = doc.skins[body.skin];
   const joint = (k) =>
-    skin.joints.indexOf(doc.extensions.VRMC_vrm.humanoid.humanBones[k].node);
+    skin.joints.indexOf(doc.extensions.VRMC_vrm.humanoid.humanBones[k]?.node);
   const pelvis = joint("hips"),
     left = joint("leftUpperLeg"),
     right = joint("rightUpperLeg");
   if (Math.min(pelvis, left, right) < 0) return;
   const target = [pelvis, left, right];
+  const spine = joint("spine");
+  const chest = [joint("chest"), joint("upperChest")];
   const bind = bindMatrices(model, skin);
   const pivot = new Vector3().setFromMatrixPosition(
     new Matrix4().fromArray(bind, 16 * left).invert(),
   );
   const parts = doc.meshes[body.mesh].primitives;
+  const splitFront = /^Tops-(154|Initial_051)\./;
+  const openCoat = parts.some((p) =>
+    splitFront.test(doc.materials[p.material].extras?.mazatFabric?.key),
+  );
   const panel = parts
     .map((p) => doc.materials[p.material].extras?.mazatFabric)
     .find((info) => info?.skirt);
@@ -38,13 +57,19 @@ export function fitDrape(model, sculpted) {
     // Otherwise its centre pulls inward as the legs cross in the idle pose.
     const drape = slot === "Tops" ? panel : info;
     const skirt = !!drape?.skirt;
+    const matched = !cuffs && model.waistFit?.get(p.attributes.POSITION);
+    const shirt = (slot === "Tops" && !skirt) || !!matched;
+    // Long split fronts need more independent movement on either side.
+    const split = shirt && splitFront.test(info?.key);
+    const tails = split || (shirt && /^Tops-(031|Initial_061)\./.test(info?.key));
     const flared = skirt && drape.flared;
     const longPleats = drape?.longPleats;
     const bellPanel = drape?.bell;
     if (
       !skirt &&
       !cuffs &&
-      !(sculpted && (slot === "Tops" || slot === "Onepiece"))
+      !shirt &&
+      !(sculpted && slot === "Onepiece")
     )
       continue;
     const a = p.attributes,
@@ -57,22 +82,48 @@ export function fitDrape(model, sculpted) {
         z = pos[3 * i + 2] / pivot.x;
       if (
         y < (cuffs || longPleats ? 0.45 : 0.57) ||
-        y > 1.108 ||
-        (!bellPanel && !cuffs && z <= 0) ||
+        y > (shirt ? 1.2 : 1.108) ||
+        (!bellPanel && !cuffs && !shirt && z <= 0) ||
         (!bellPanel && Math.abs(x) > 2.8)
       )
         continue;
       const j = 4 * i;
-      if (!target.includes(joints[j])) continue;
       // Cuffs follow their own thigh around the entire leg opening.
-      const front = bellPanel
-        ? 1
-        : cuffs
-          ? smooth(y, 0.45, 0.555)
-          : smooth(z, 0.04, 0.88) *
-            smooth(Math.abs(x), 2.8, 1.65) *
-            (longPleats ? smooth(y, 0.45, 0.62) : smooth(y, 0.57, 0.75));
+      // Release trousers earlier under split fronts so the thigh can move
+      // through the opening without dragging the back of the coat inward.
+      const follow = matched
+        ? matched[i] * (openCoat ? smooth(y, 0.76, 0.87) : smooth(y, 0.70, 0.82)) *
+          smooth(Math.hypot(x, z), 0.18, 0.54)
+        : 1;
+      const front = shirt
+        ? follow * smooth(Math.abs(x), 2.8, 1.95) *
+          (tails ? smooth(y, split ? 0.83 : 0.73, 0.92) : smooth(y, 0.57, 0.76))
+        : bellPanel
+          ? 1
+          : cuffs
+            ? smooth(y, 0.45, 0.555)
+            : smooth(z, 0.04, 0.88) *
+              smooth(Math.abs(x), 2.8, 1.65) *
+              (longPleats ? smooth(y, 0.45, 0.62) : smooth(y, 0.57, 0.75));
 
+      if (!front) continue;
+      // Shirts weighted high into the chest can fold behind the waistband
+      // when leaning forward. At belt height let the lower spine take over.
+      if (shirt && !matched) {
+        const at = joints.subarray(j, j + 4);
+        const back = at.indexOf(spine);
+        if (back >= 0 && at.includes(pelvis)) {
+          const share = front * smooth(y, 1.2, 1.1);
+          for (let k = j; k < j + 4; k++) {
+            if (!chest.includes(joints[k])) continue;
+            const transfer = weights[k] * share;
+            weights[k] -= transfer;
+            weights[j + back] += transfer;
+          }
+        }
+      }
+      if (!target.includes(joints[j]) && !(shirt && joints[j] === spine))
+        continue;
       // Bell skirts span both legs with wide panels. Let the lace and
       // lining swing together instead of pulling them onto separate thighs.
       const lower = flared || bellPanel ? 0 : smooth(y, 0.92, 0.77);
@@ -80,7 +131,9 @@ export function fitDrape(model, sculpted) {
         ? smooth(y, 1.04, 0.89)
         : skirt
           ? (bellPanel ? 0.21 : 0.52 + 0.48 * lower) * smooth(y, 1.08, 0.79)
-          : smooth(y, 1.112, 0.899);
+          : shirt
+            ? shirtFlex(x, y, z, matched, split)
+            : smooth(y, 1.112, 0.899);
       const side =
         0.5 +
         0.5 *
@@ -94,7 +147,9 @@ export function fitDrape(model, sculpted) {
                     ? 1.14
                     : skirt
                       ? 0.72 + 1.05 * lower
-                      : 1.77),
+                      : shirt
+                        ? split ? 1.65 : 0.82
+                        : 1.77),
           );
       const mix = [1 - flex, flex * side, flex * (1 - side)];
       // A regular distribution across adjacent columns avoids a sharp

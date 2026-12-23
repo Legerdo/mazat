@@ -12,6 +12,7 @@
     "compatibility:record": "node tools/record-compatibility.mjs",
     "mcp": "node tools/mcp.js",
     "library:check": "node tools/library-lock.mjs",
+    "qa:shirts": "node tools/qa-shirts.mjs",
     "site:prepare": "npm run library:check && node site/prepare.mjs",
     "site:dev": "npm run site:prepare && vite site --config site/vite.config.mjs",
     "site:build": "npm run site:prepare && vite build site --config site/vite.config.mjs && node site/metadata.mjs && node site/check.mjs",

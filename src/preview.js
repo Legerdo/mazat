@@ -1,5 +1,5 @@
 import { liveSculpt } from "./live-sculpt.js";
-import { applyMazatStyle } from "./integration/loader.mjs";
+import { applyMazatStyle, studioPass } from "./integration/loader.mjs";
 import { setLight, surface } from "./shading.js";
 import { playback } from "./playback.js";
 import { still } from "./motion.js";
@@ -54,18 +54,20 @@ export function preview(canvas) {
   // Scenery changes only the backdrop and ground shadow. Keep all avatar
   // lighting and material uniforms under the user's Shading controls.
   const shadows = { day: 0x243451, golden: 0x49253f, night: 0x071244 };
-  let settings, environment, model, reshape;
+  let settings, environment, model, reshape, pass;
   function relight() {
     model?.userData?.setPS2Light?.(settings);
-    setLight(light, settings);
+    const source = settings ?? pass?.settings.light;
+    setLight(light, source);
     light.position.multiplyScalar(6);
-    const intensity = settings?.intensity ?? 100;
+    const intensity = source?.intensity ?? 100;
     light.castShadow =
       ground.visible =
       renderer.shadowMap.enabled =
         Object.hasOwn(shadows, environment) &&
         light.position.y > 0.05 &&
         intensity > 0;
+    pass?.update(settings, light.position);
     if (ground.visible) {
       ground.material.color.setHex(shadows[environment]);
       ground.material.opacity = Math.min(0.45, 0.004 * intensity);
@@ -154,10 +156,13 @@ export function preview(canvas) {
     if (move) move();
     controls.update();
     motion.frame(dt);
-    renderer.render(scene, camera);
+    if (pass) pass.render(camera);
+    else renderer.render(scene, camera);
   }
   function dispose() {
     if (model) {
+      pass?.dispose();
+      pass = undefined;
       reshape = undefined;
       motion.setModel(null);
       scene.remove(model.scene);
@@ -177,7 +182,7 @@ export function preview(canvas) {
       // worker also bakes the matching settings into the next export.
       for (const m of model?.materials ?? []) {
         if (!m.isMToonMaterial) continue;
-        const values = surface(m.name, settings);
+        const values = surface(m.name, settings, settings?.preset === "Anime" && pass?.isFabric(m));
         if (!values) continue;
         m.shadeColorFactor.fromArray(values.shadeColorFactor);
         m.shadingShiftFactor = values.shadingShiftFactor;
@@ -212,6 +217,8 @@ export function preview(canvas) {
       model.scene.traverse((mesh) => {
         if (mesh.isMesh) mesh.castShadow = true;
       });
+      pass = studioPass(renderer, scene, model, light);
+      relight();
       const bounds = new T.Box3().setFromObject(model.scene, true);
       ground.position.y = Math.max(-0.075, Math.min(0, bounds.min.y)) - 0.001;
       const oldHeight = height;
@@ -230,7 +237,8 @@ export function preview(canvas) {
       renderer.setPixelRatio(1);
       const size = 360;
       renderer.setSize(square ? size : Math.round(size * 0.9), size, false);
-      renderer.render(scene, cam);
+      if (pass) pass.render(cam);
+      else renderer.render(scene, cam);
       const url = canvas.toDataURL(square ? "image/png" : "image/webp", 0.9);
       renderer.setPixelRatio(ratio);
       resize();

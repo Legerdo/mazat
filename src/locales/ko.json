@@ -1,4 +1,7 @@
 {
+  "VRM export": "VRM 내보내기",
+  "Preserve full body": "몸 전체 유지",
+  "Keep all skin under clothing in preview and export. Some poses may show clipping.": "미리보기와 내보내기에서 옷 아래 피부를 모두 유지합니다. 일부 자세에서 피부가 옷을 뚫고 보일 수 있습니다.",
   "Try a sample": "샘플 체험",
   "Sample characters": "샘플 캐릭터",
   "Could not load the sample. Try again.": "샘플을 불러오지 못했습니다. 다시 시도하세요.",

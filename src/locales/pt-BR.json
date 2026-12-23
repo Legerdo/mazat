@@ -1,4 +1,7 @@
 {
+  "VRM export": "Exportação VRM",
+  "Preserve full body": "Manter o corpo inteiro",
+  "Keep all skin under clothing in preview and export. Some poses may show clipping.": "Mantém toda a pele sob a roupa na prévia e na exportação. Em algumas poses, a pele pode atravessar a roupa.",
   "Try a sample": "Testar um exemplo",
   "Sample characters": "Personagens de exemplo",
   "Could not load the sample. Try again.": "Erro ao carregar o exemplo. Tente novamente.",

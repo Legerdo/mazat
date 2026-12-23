@@ -5,6 +5,7 @@ import json
 import math
 import re
 import sys
+import tempfile
 
 import bpy
 from mathutils import Vector
@@ -108,6 +109,119 @@ def ps2(source, color_layer, light):
     return mat
 
 
+def garment_ink(scene, model, mats):
+    """Add the Anime garment perimeter in the camera render, after skinning."""
+    with model.open("rb") as stream:
+        stream.seek(12)
+        size = int.from_bytes(stream.read(4), "little")
+        if stream.read(4) != b"JSON":
+            return
+        doc = json.loads(stream.read(size))
+    extras = doc["asset"].get("extras", {})
+    if extras.get("mazatStyle") != "Anime" or extras.get("mazatBuild") in {"PS2", "Chibi"}:
+        return
+    controls = extras.get("mazatAnime")
+    if not isinstance(controls, dict):
+        return
+    strength = controls.get("outline", 100)
+    width = min(2, strength / 100) if isinstance(strength, (float, int)) else 1
+    if width <= 0:
+        return
+    if bpy.app.version >= (5, 0, 0):
+        print("Mazat garment compositor requires Blender 4.x. Keeping native MToon outlines.")
+        return
+    slots = {m.get("name"): m.get("extras", {}).get("mazatFabric", {}).get("slot")
+             for m in doc["materials"]}
+    groups = {}
+    for mat in mats:
+        slot = slots.get(mat.name)
+        if isinstance(slot, str) and slot:
+            groups.setdefault(slot, []).append(mat)
+    if not groups:
+        return
+
+    layer = bpy.context.view_layer
+    # The AOV is shared by all panels and trims in a slot, so a buckle
+    # or a contrasting sleeve cannot add a seam to the ink pass.
+    slots = sorted(groups)
+    for slot in slots:
+        aov = layer.aovs.add()
+        aov.type = "VALUE"
+        aov.name = "Mazat " + slot
+        for mat in groups[slot]:
+            mask = mat.node_tree.nodes.new("ShaderNodeOutputAOV")
+            mask.aov_name = aov.name
+            mask.inputs["Value"].default_value = 1
+            mask.location = (800, -760)
+
+    layer.use_pass_z = True
+    scene.use_nodes = True
+    tree = scene.node_tree
+    tree.nodes.clear()
+
+    def node(kind, x, y):
+        n = tree.nodes.new("CompositorNode" + kind)
+        n.location = (x * 230, y * 190)
+        return n
+
+    source = node("RLayers", 0, 0)
+    layer.update_render_passes()
+    # Reject the far side of overlapping garments using the depth pass.
+    radius = round(max(1, width))
+    far = node("DilateErode", 1, 2)
+    far.mode = "DISTANCE"
+    far.distance = radius
+    tree.links.new(source.outputs["Depth"], far.inputs[0])
+    delta = node("Math", 2, 2)
+    delta.operation = "SUBTRACT"
+    tree.links.new(far.outputs[0], delta.inputs[0])
+    tree.links.new(source.outputs["Depth"], delta.inputs[1])
+    near = node("MapRange", 3, 2)
+    near.use_clamp = True
+    near.inputs[1].default_value = -.005
+    near.inputs[2].default_value = .006
+    near.inputs[3].default_value = 0
+    near.inputs[4].default_value = 1
+    tree.links.new(delta.outputs[0], near.inputs[0])
+    ink = None
+    for i, slot in enumerate(slots):
+        mask = source.outputs["Mazat " + slot]
+        erode = node("DilateErode", 1, -i)
+        erode.mode = "DISTANCE"
+        erode.distance = -radius
+        tree.links.new(mask, erode.inputs[0])
+        edge = node("Math", 2, -i)
+        edge.operation = "SUBTRACT"
+        tree.links.new(mask, edge.inputs[0])
+        tree.links.new(erode.outputs[0], edge.inputs[1])
+        if ink is None:
+            ink = edge.outputs[0]
+        else:
+            merge = node("Math", 3 + i, -i)
+            merge.operation = "MAXIMUM"
+            tree.links.new(ink, merge.inputs[0])
+            tree.links.new(edge.outputs[0], merge.inputs[1])
+            ink = merge.outputs[0]
+    power = node("Math", 3 + len(groups), 0)
+    power.operation = "MULTIPLY"
+    tree.links.new(near.outputs[0], power.inputs[1])
+    tree.links.new(ink, power.inputs[0])
+    # Recover a fine line on antialiased light fabric. Preserve the
+    # editor's fractional width and keep the composited alpha intact.
+    opacity = node("Math", 4 + len(groups), 0)
+    opacity.label = "Garment ink"
+    opacity.operation = "MULTIPLY"
+    opacity.use_clamp = True
+    opacity.inputs[1].default_value = 1.22 * min(width, 1)
+    tree.links.new(power.outputs[0], opacity.inputs[0])
+    color = node("MixRGB", 5 + len(groups), 0)
+    tree.links.new(opacity.outputs[0], color.inputs[0])
+    tree.links.new(source.outputs["Image"], color.inputs[1])
+    color.inputs[2].default_value = (.002, .001, .004, 1)
+    tree.links.new(color.outputs[0], node("Composite", 6 + len(groups), 0).inputs[0])
+    print("Mazat garment ink", slots)
+
+
 def build():
     if not bpy.app.background or "--factory-startup" not in sys.argv:
         raise RuntimeError("Launch a fresh Blender process with --background --factory-startup")
@@ -171,6 +285,18 @@ def build():
     lamp.rotation_euler = Vector((-math.sin(a)*math.cos(e), math.cos(a)*math.cos(e),
                                   -math.sin(e))).to_track_quat("-Z","Y").to_euler()
     scene.render.filepath = str(output.with_suffix(".png"))
+    bpy.context.view_layer.update()
+    if entry.get("castShadows") and not retro:
+        # The VRM extension migrates imported material nodes on the first save.
+        # Finish that migration before attaching the garment mask outputs.
+        with tempfile.TemporaryDirectory() as tmp:
+            staged = str(Path(tmp) / "import.blend")
+            bpy.ops.wm.save_as_mainfile(filepath=staged)
+            bpy.ops.wm.open_mainfile(filepath=staged)
+        scene = bpy.context.scene
+        arm = next(o for o in scene.objects if o.type == "ARMATURE")
+        mats = {m for o in scene.objects if o.type == "MESH" for m in o.data.materials if m}
+        garment_ink(scene, model, mats)
     bpy.ops.wm.save_as_mainfile(filepath=str(output.with_suffix(".blend")))
     bpy.ops.render.render(write_still=True)
     print("MAZAT OK", model_id, len(arm.data.bones), "bones", len(mats), "source MToon materials")

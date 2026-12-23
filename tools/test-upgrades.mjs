@@ -2,6 +2,8 @@ import { libraryUrl } from "../src/library-url.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { decode } from "fast-png";
+import { animeSettings } from "../src/integration/loader.mjs";
 import recorded from "./compatibility.json" with { type: "json" };
 import saved from "./projects-v1.json" with { type: "json" };
 import { readAvatar } from "../src/avatar.js";
@@ -13,6 +15,7 @@ import { traits } from "../src/traits.js";
 import { presets, shadingFor, ranges } from "../src/shading.js";
 import { templates, fromTemplate } from "../src/templates.js";
 import { buildLocks } from "../src/strands.js";
+import { listPieces, pieceArgs } from "./pieces.mjs";
 
 const load = (file) => new Uint8Array(readFileSync("public/library/" + file));
 const json = (file) => JSON.parse(new TextDecoder().decode(load(file)));
@@ -20,6 +23,27 @@ const lib = json("index.json");
 const rows = wardrobeCatalog(json("pieces/index.json"));
 const pieces = new Map(rows.map(r => [r.id, r]));
 const record = " is new. Review it and run npm run compatibility:record.";
+
+test("the agent wardrobe walkthrough resolves fitted pieces, previews and finish-specific keys", async () => {
+  const example = JSON.parse(readFileSync("examples/wardrobe.json"));
+  const opts = pieceArgs(["hoodie", "--body", "Female", "--slot", "Tops"]);
+  const result = await listPieces(opts);
+  assert(result.items.some(r => r.id === example.wear.Tops));
+  assert(result.items.every(r => r.field === "wear" && r.slot === "Tops" && !r.finishes));
+  for (const [slot, id] of Object.entries(example.wear)) {
+    const { items } = await listPieces(pieceArgs([id, "--details", "--body", "Female"]));
+    assert.equal(items[0].id, id);
+    assert.equal(items[0].slot, slot);
+    assert(readFileSync(items[0].preview).length);
+    if (slot === "Tops")
+      assert(items[0].dyes.some(d => d.key in example.tints));
+  }
+  const hair = await listPieces({ slot: "AllHair", query: "bob" });
+  assert.equal(hair.items[0].field, "locks");
+  assert((await listPieces({query: "t shirt"})).total > 0);
+  assert((await listPieces({query: "missing-garment-xyz"})).hint);
+  assert.throws(() => pieceArgs(["--offset", "-1"]));
+});
 
 test("app and lockfile versions agree", () => {
   assert.equal(JSON.parse(readFileSync("package.json")).version,
@@ -119,8 +143,45 @@ async function roundTrip(project) {
   assert.ok(doc.materials.some(m => m.extensions?.VRMC_materials_mtoon), project.name);
   if (["Chibi", "PS2"].includes(project.build))
     assert.equal(doc.asset.extras.mazatBuild, project.build);
+  if (["Chibi", "PS2"].includes(project.build)) assert.equal(animeSettings(doc), undefined);
   return doc;
 }
+
+test("Anime exports keep cel parameters, light-touch face art and a hardware mask", async () => {
+  const p = { ...fromTemplate("mika"), wear: {
+    Tops: "Tops-Uniform", Bottoms: "Bottoms-Combat", Outerwear: "Outerwear-LoadedCarrier",
+  } };
+  const render = async shading => readAvatar(await compose({ ...p, shading }, lib, async f => load(f)));
+  const model = await render({ preset: "Anime", azimuth: -42 });
+  const { doc, binary } = model;
+  assert.equal(animeSettings(doc).light.azimuth, -42);
+  const carrier = m => m.doc.materials.find(x =>
+    x.extras?.mazatFabric?.slot === "Outerwear").extensions.VRMC_materials_mtoon;
+  const toon = carrier(model);
+  assert.deepEqual(toon.shadeColorFactor, [0.175, 0.207, 0.294]);
+  assert.equal(toon.shadingToonyFactor, 0.984);
+  assert.ok(Math.abs(toon.shadingShiftFactor + 0.245) < 1e-6);
+  const texture = doc.textures[toon.outlineWidthMultiplyTexture.index];
+  const view = doc.bufferViews[doc.images[texture.source].bufferView];
+  const mask = decode(binary.subarray(view.byteOffset, view.byteOffset + view.byteLength));
+  assert.equal(mask.data[2 * mask.width + 66], 0);
+  assert.equal(mask.data[40 * mask.width + 24], 255);
+  const face = m => decode(imageAt(m, m.doc.materials.findIndex(x => /_Face_\d+_SKIN/.test(x.name))));
+  const light = face(model);
+  const flat = await render({ preset: "Flat", skin: 36 });
+  assert.equal(animeSettings(flat.doc), undefined);
+  assert.equal(carrier(flat).outlineWidthMultiplyTexture, undefined);
+  const original = face(flat);
+  const texel = (x, y) => (y * light.width + x) * light.channels + 1;
+  assert.ok(light.data[texel(512, 669)] > original.data[texel(512, 669)]);
+  assert.ok(light.data[texel(522, 684)] < original.data[texel(522, 684)]);
+  assert.equal(light.data[texel(512, 650)], original.data[texel(512, 650)]);
+  const off = await render({ preset: "Anime", outline: 0, clothing: 0 });
+  assert.equal(animeSettings(off.doc).outline, 0);
+  assert.equal(carrier(off).outlineWidthFactor, 0);
+  assert.deepEqual(carrier(off).shadeColorFactor, [1, 1, 1]);
+  assert.deepEqual(face(off).data, light.data);
+});
 
 test("coiled cuts share the strand texture and keep their rig across exports", async () => {
   const cuts = ["AllHair-high-short", "AllHair-afro-short"];

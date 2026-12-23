@@ -29,7 +29,9 @@ Extract the [ZIP](https://github.com/maravillalabs/mazat/releases/latest/downloa
 
 Install Node.js 24 and run `npm ci` in a checkout, or `npm ci --omit=dev` in the extracted download. Configure your MCP client to run `node` with the absolute path to `tools/mcp.js` as its argument. You can also use the [command line](https://mazat.maravilla.fun/docs/agents/).
 
-> Inspect my character's materials. Make a warm and a cool variation of the jacket, keep the face and hair unchanged, and save a separate project and VRM for each.
+Start with [AGENTS.md](AGENTS.md). Search fitted assets with MCP `list_pieces` or `node tools/create.mjs --pieces hoodie --slot Tops`. Try `node tools/create.mjs examples/wardrobe.json sora` to save an editable project and VRM.
+
+> Start from Mika and use the fitted wardrobe to make a teal hoodie outfit. Keep Anime shading. Export both files, generate a Three.js integration kit and compare the rendered character with its reference PNG.
 
 For new characters use the [creation skill](.agents/skills/create-avatar/SKILL.md). For existing characters use the [editing skill](.agents/skills/edit-avatar-item/SKILL.md). For engine handoff, follow the [import skill](.agents/skills/import-mazat/SKILL.md) and compare the result with the kit's reference images.
 

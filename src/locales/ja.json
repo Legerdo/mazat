@@ -1,4 +1,7 @@
 {
+  "VRM export": "VRM書き出し",
+  "Preserve full body": "全身のメッシュを保持",
+  "Keep all skin under clothing in preview and export. Some poses may show clipping.": "プレビューと書き出しで服の下の肌もすべて残します。ポーズによっては肌が服を突き抜けることがあります。",
   "Try a sample": "サンプルを試す",
   "Sample characters": "サンプルキャラクター",
   "Could not load the sample. Try again.": "サンプルを読み込めませんでした。もう一度お試しください。",

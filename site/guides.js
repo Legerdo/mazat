@@ -121,13 +121,14 @@ Report before and after counts, file sizes, output paths, comparison renders and
     `<p>Install Node.js 22.12+ and run the following in your extracted Mazat folder. The visual editor itself does not need Node.</p>${code("npm ci --omit=dev\nnode tools/create.mjs --list")}
  <h3>Give your agent a task</h3><p>Choose <b>Build with an agent</b> on the editor home screen and copy the local instructions. Paste them into your coding agent and describe the change.</p>
  ${code("Start from Mika. Use the clothing catalog to choose a teal jacket and the hair catalog to find a short bob. Keep Anime shading. Save a project and export a VRM.")}
- <h3>Use the command line</h3><p>The ZIP includes <code>examples/sol.json</code>. Run it from the extracted folder to try this edit.</p>${code(JSON.stringify(solRecipe, null, 2))}
- ${code("node tools/create.mjs examples/sol.json lagoon")}<p>Find both outputs in the new folder under <code>exports/</code>. Index 0 refers to Sol’s jacket. Inspect other models before picking an index.</p>
- <h3>Connect over MCP</h3><p>In a trusted MCP client, configure a local stdio server with command <code>node</code> and the absolute path to <code>tools/mcp.js</code> as its argument. Use <code>inspect_avatar</code> before <code>create_avatar</code>. Review your client’s file access and data sharing settings before using private models.</p>`,
+ <h3>Choose existing assets</h3><p>Start with <code>AGENTS.md</code> in the Mazat folder. Search fitted pieces, check their preview images and choose a finish and colors. The example exports Mika in a teal hoodie.</p>
+ ${code("node tools/create.mjs --pieces hoodie --slot Tops --body Female\nnode tools/create.mjs --pieces Tops-Initial_050 --details\nnode tools/create.mjs examples/wardrobe.json sora")}
+ <p>Find both files under <code>exports/</code>. For custom clothing, build a reusable library item from a similar cut in the source checkout. For <a href="#docs/engines">engine integration</a>, compare a render with the kit reference.</p>
+ <h3>Connect over MCP</h3><p>In a trusted MCP client, configure a local stdio server with command <code>node</code> and the absolute path to <code>tools/mcp.js</code> as its argument. Use <code>avatar_options</code> and <code>list_pieces</code> before <code>create_avatar</code>. For an existing VRM use <code>inspect_avatar</code> first. Review file access and data sharing before using private models.</p>`,
   ],
   engines: [
     "Engine integrations",
-    `<p>On the home screen choose <b>Integrate with agent</b>. Select your engine, add VRMs or recent characters, then choose <b>Get integration kit</b>.</p>
+    `<p>On the home screen choose <b>Integrate with agent</b>. Select your engine, add VRMs or recent characters, then choose <b>Get integration kit</b>. Read the included <code>AGENTS.md</code> and compare your first render with the matching PNG in <code>references/</code>. For <a href="#docs/blender">Blender</a> use the Three.js kit and skip the game installer.</p>
  <h3>Install in a test project</h3><p>Back up the project and close the engine editor. Extract the ZIP outside the project. Paste the copied instructions into a coding agent with project access, or run the installer from the extracted kit with Python 3.10+.</p>
  ${code('python integrate.py "/absolute/path/to/project"')}<p>Use <code>python3</code> on macOS. Installation can download dependencies and change project settings. Keep the kit and check the log for changes if installation stops.</p>
  <h3>Check the preview</h3><p>Select your target for scene paths and shader setup. These are <b>integration kits</b>. The tested configurations cover Windows editor or browser previews. Test builds, physics, animation retargeting and target hardware separately.</p>
@@ -154,15 +155,14 @@ Report before and after counts, file sizes, output paths, comparison renders and
     "Three.js",
     integrate +
       `<h3>Three.js r180 · npm</h3><p>Serve your project’s <code>public/</code> from the site root. The kit installs models in <code>public/mazat/</code> and the helper in <code>src/mazat/loader.mjs</code>.</p>
- ${code('import { previewMazat } from "./mazat/loader.mjs"\nawait previewMazat(id, canvas)')}<p>Supply the model ID from the kit manifest and a canvas element. For gameplay use <code>loadMazat</code> and update the VRM with elapsed seconds each frame. The playable example uses its own controller and animation.</p><button class="btn" data-play>Play Canopy Walk</button>`,
+ ${code('import { previewMazat } from "./mazat/loader.mjs"\nconst view = await previewMazat(id, canvas)')}<p>Supply the model ID from the kit manifest and a canvas element. In an animation loop call <code>view.vrm.update(deltaSeconds)</code> then <code>view.render()</code> to retain the Anime clothing pass. For gameplay use <code>loadMazat</code> and update the VRM with elapsed seconds each frame. The playable example uses its own controller and animation.</p><button class="btn" data-play>Play Canopy Walk</button>`,
   ],
   blender: [
     "Blender",
-    `<p>Choose <b>Export VRM</b> in Mazat. Install the <a href="https://vrm-addon-for-blender.info/en/">VRM Add-on for Blender</a>, then choose <b>File → Import → VRM</b> and select the exported file.</p>
+    `<p>Get a <a href="#docs/engines">Three.js integration kit</a> with your character and extract it. Enable the <a href="https://vrm-addon-for-blender.info/en/">VRM Add-on for Blender</a>. Skip the game installer. Run the Blender command in the kit’s <code>AGENTS.md</code> from the extracted folder, choosing a new output directory.</p>
     <h3>Check the character</h3>
-    <p>In Material Preview, check the face, sleeves and outlines. Select the armature and switch to Pose Mode to test the joints. Save a separate <code>.blend</code> file so you keep the original VRM.</p>
-    <h3>Match the editor preview</h3>
-    <p>For a prepared scene, generate a <a href="#docs/engines">Three.js integration kit</a> and extract it. Follow the Blender instructions in the kit README to run <code>blender_preview.py</code> with your model ID. This sets up the camera, lighting and materials, including the faceted PS2 look.</p>
+    <p><code>blender_preview.py</code> prepares an editable scene with camera, lighting and materials, including the faceted PS2 look. Compare its EEVEE render with the matching kit PNG. Check face, sleeves and outlines. Test the armature in Pose Mode.</p>
+    <p>For a plain rig import use <b>File → Import → VRM</b>. This skips the prepared lighting and PS2 materials.</p>
     <p>Check <a href="https://github.com/maravillalabs/mazat/blob/main/docs/compatibility.md">tested versions and rendering differences</a> before production.</p>`,
   ],
   inspiration: [

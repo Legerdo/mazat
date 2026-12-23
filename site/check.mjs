@@ -131,7 +131,15 @@ for (const required of [
   "LICENSE",
   "launch.py",
   "NOTICES.txt",
+  "AGENTS.md",
   "tools/create.mjs",
+  "tools/pieces.mjs",
+  "examples/wardrobe.json",
+  "docs/wardrobe-authoring.md",
+  ".agents/skills/create-avatar/SKILL.md",
+  ".agents/skills/edit-avatar-item/SKILL.md",
+  ".agents/skills/import-mazat/SKILL.md",
+  "docs/compatibility.md",
   "tools/mcp.js",
 ])
   assert.ok(pack[required], required);

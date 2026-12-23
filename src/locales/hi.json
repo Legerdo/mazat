@@ -1,4 +1,7 @@
 {
+  "VRM export": "VRM एक्सपोर्ट",
+  "Preserve full body": "पूरा शरीर रखें",
+  "Keep all skin under clothing in preview and export. Some poses may show clipping.": "प्रीव्यू और एक्सपोर्ट में कपड़ों के नीचे की पूरी त्वचा रखें। कुछ मुद्राओं में त्वचा कपड़ों के पार दिख सकती है।",
   "Try a sample": "नमूना आज़माएँ",
   "Sample characters": "नमूना किरदार",
   "Could not load the sample. Try again.": "नमूना लोड नहीं हुआ। फिर कोशिश करें।",

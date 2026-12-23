@@ -174,12 +174,22 @@ try {
       cam.lookAt(0, 0, 0);
       cam.updateMatrixWorld();
       const halves = [new T.Box3(), new T.Box3()];
+      const cropFloor = {
+        "Tops-115126bfcfd4b272": 1.215,
+        "Tops-49d69e9e862956a6": 1.215,
+        "Tops-148": 1.07,
+        "Tops-152": 1.14,
+        "Tops-0e27d05e7afe4cfb": 1.14,
+        "Tops-029": 1.09,
+      }[id] ?? -Infinity;
       const box = new T.Box3(),
         pt = new T.Vector3();
       for (const o of targets) {
         for (const i of new Set(o.geometry.index.array)) {
           // Ignore the transparent lower leg on the cropped trouser block.
           if (id === "Bottoms-153" && o.geometry.attributes.uv.getY(i) > 0.8) continue;
+          // Cropped textures can extend over a much longer, invisible mesh.
+          if (o.geometry.attributes.position.getY(i) < cropFloor) continue;
           o.getVertexPosition(i, pt).applyMatrix4(o.matrixWorld);
           if (gloves || pair) {
             const side = Number(pt.x > 0);

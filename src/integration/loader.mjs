@@ -50,8 +50,10 @@ export async function previewMazat(id, canvas, base = "/mazat/") {
     preserveDrawingBuffer: true,
   });
   renderer.setSize(768, 896, false);
-  renderer.render(scene, camera);
-  return { vrm, scene, camera, renderer };
+  const pass = studioPass(renderer, scene, vrm, lights[1]);
+  const render = () => pass ? pass.render(camera) : renderer.render(scene, camera);
+  render();
+  return { vrm, scene, camera, renderer, render, pass };
 }
 
 // Extend the MToon lighting pass so skinning, alpha, facial expressions and
@@ -99,6 +101,18 @@ const ink = `
 `;
 export function applyMazatStyle(vrm, doc) {
   if (doc.asset.extras?.mazatBuild === "PS2") return applyPS2(vrm);
+  const settings = animeSettings(doc);
+  if (settings) {
+    const slots = new Map(), ids = new Map();
+    for (const m of doc.materials) {
+      const slot = m.extras?.mazatFabric?.slot;
+      if (!slot) continue;
+      if (!ids.has(slot)) ids.set(slot, ids.size + 1);
+      slots.set(m.name, ids.get(slot));
+    }
+    animeModels.set(vrm, { settings, slots });
+    return;
+  }
   const preset = doc.asset.extras?.mazatStyle;
   if (preset !== "Hoyo" && preset !== "Manga") return;
   for (const m of vrm.materials) {
@@ -140,6 +154,206 @@ export function applyMazatStyle(vrm, doc) {
     };
     m.needsUpdate = true;
   }
+}
+
+// The optional studio pass is shared with the editor and ships in the kit.
+// A second, single-channel attachment keeps garment IDs out of canvas alpha.
+// Each garment writes one ID, even across several meshes and materials.
+const animeModels = new WeakMap();
+
+export function animeSettings(doc) {
+  const extras = doc.asset.extras;
+  if (extras?.mazatStyle !== "Anime" || !extras.mazatAnime ||
+      ["Chibi", "PS2"].includes(extras.mazatBuild)) return;
+  const { outline, clothing, light } = extras.mazatAnime;
+  const bounded = (n, min, max, fallback) =>
+    Number.isFinite(n) ? T.MathUtils.clamp(n, min, max) : fallback;
+  return {
+    outline: bounded(outline, 0, 200, 100),
+    clothing: bounded(clothing, 0, 100, 65),
+    light: {
+      azimuth: bounded(light?.azimuth, -180, 180, 31),
+      elevation: bounded(light?.elevation, -90, 90, 41),
+      intensity: bounded(light?.intensity, 0, 200, 100),
+    },
+  };
+}
+
+const perimeter = `
+  varying vec2 v;
+  uniform sampler2D paint, ids, depthMap;
+  uniform float width;
+  uniform vec4 backdrop;
+  uniform vec2 clip, pixel;
+  float depth(vec2 p) {
+    return clip.x * clip.y / (clip.y - texture2D(depthMap,p).x * (clip.y-clip.x));
+  }
+  float line(vec2 delta, float id, float z) {
+    vec2 p = v + delta * pixel;
+    float change = abs(id-texture2D(ids,p).r);
+    // Only the nearer garment owns the line at a junction.
+    return smoothstep(.004,.025,change)*smoothstep(-.005,.006,depth(p)-z);
+  }
+  void main(){
+    vec4 c=texture2D(paint,v);
+    float id=texture2D(ids,v).r;
+    if(width>0. && id>.003 && texture2D(depthMap,v).x<1.){
+      float z=depth(v);
+      vec2 x=vec2(max(1.,width),0.), y=x.yx;
+      float ax=max(line(x,id,z),line(-x,id,z));
+      float ay=max(line(y,id,z),line(-y,id,z));
+      vec2 u=.707*(x+y), w=.707*(x-y);
+      float diag=max(max(line(u,id,z),line(-u,id,z)),max(line(w,id,z),line(-w,id,z)));
+      float ink=mix(max(ax,ay),max(max(ax,ay),diag),.70);
+      c.rgb=mix(c.rgb,vec3(.002,.001,.004)*c.a,ink*.965*min(width,1.));
+    }
+    gl_FragColor=c+backdrop*(1.-c.a);
+    #include <colorspace_fragment>
+  }
+`;
+
+export function studioPass(renderer, scene, vrm, sun) {
+  const info = animeModels.get(vrm);
+  if (!info) return;
+  const { settings, slots } = info;
+  const target = new T.WebGLRenderTarget(1, 1, {
+    count: 2, samples: 4, depthTexture: new T.DepthTexture(1, 1),
+    minFilter: T.NearestFilter, magFilter: T.NearestFilter,
+  });
+  target.texture.colorSpace = T.SRGBColorSpace;
+  target.textures[1].format = T.RedFormat;
+  const uniforms = {
+    backdrop: { value: new T.Vector4(0, 0, 0, 0) },
+    paint: { value: target.texture }, ids: { value: target.textures[1] },
+    depthMap: { value: target.depthTexture },
+    width: { value: 1 }, clip: { value: new T.Vector2() },
+    pixel: { value: new T.Vector2() },
+  };
+  const shader = new T.ShaderMaterial({
+    uniforms, depthTest: false, depthWrite: false,
+    vertexShader: "varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}",
+    fragmentShader: perimeter,
+  });
+  const quad = new T.Mesh(new T.PlaneGeometry(2, 2), shader);
+  const eye = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  const size = new T.Vector2(), strength = { value: 1 };
+  const patched = new Map(), meshes = [];
+  const oldShadow = renderer.shadowMap.enabled, oldType = renderer.shadowMap.type;
+  const oldTarget = sun.target.position.clone(), oldPosition = sun.position.clone();
+  const oldCast = sun.castShadow, oldSettings = sun.shadow;
+  sun.shadow = oldSettings.clone();
+  Object.assign(sun.shadow.camera, {
+    left: -1.12, right: 1.12, top: 1.12, bottom: -1.12, near: 4.4, far: 7.6,
+  });
+  sun.shadow.camera.updateProjectionMatrix();
+  sun.shadow.mapSize.set(1024, 1024);
+  sun.shadow.bias = -0.00065;
+  sun.shadow.normalBias = 0.002;
+  sun.shadow.radius = 1.1;
+  sun.target.position.set(0, 1.04, 0);
+  sun.target.updateMatrixWorld();
+  renderer.shadowMap.type = T.PCFSoftShadowMap;
+
+  // Scope the additional shader output to this portrait scene. In particular,
+  // normal loadMazat users can still render with the stock MToon fallback.
+  scene.traverse(o => {
+    if (!o.isMesh) return;
+    const materials = [o.material].flat();
+    const first = materials[0];
+    const id = slots.get(first.name) || 0;
+    meshes.push([o, o.castShadow, o.receiveShadow]);
+    if (id) o.receiveShadow = true;
+    if (!o.material.isShadowMaterial)
+      o.castShadow = !first.transparent && !!(id || /_SKIN|_Hair_/i.test(first.name));
+    for (const m of materials) {
+      if (patched.has(m)) continue;
+      const { onBeforeCompile, customProgramCacheKey, shadowSide, visible } = m;
+      patched.set(m, () => {
+        Object.assign(m, { onBeforeCompile, customProgramCacheKey, shadowSide, visible });
+        m.needsUpdate = true;
+      });
+      // three-vrm appends " (Outline)" to the paired hull material name.
+      const garment = m.isOutline ? id : slots.get(m.name) || 0;
+      if (garment && m.isOutline) {
+        m.visible = false;
+        continue;
+      }
+      if (garment)
+        m.shadowSide = /Tops|Bottoms|Dress|Outfit/i.test(m.name) ? T.FrontSide : T.BackSide;
+      const tag = { value: garment / 32 };
+      m.customProgramCacheKey = () => customProgramCacheKey.call(m) + "-mazat-pass-" + !!garment;
+      m.onBeforeCompile = (s, r) => {
+        onBeforeCompile.call(m, s, r);
+        s.uniforms.mazatId = tag;
+        s.uniforms.mazatCast = strength;
+        s.fragmentShader = "layout(location=1) out highp vec4 mazatLayer;uniform float mazatId,mazatCast;\n" +
+          s.fragmentShader.replace(/void\s+main\s*\([^)]*\)\s*\{/, "$&\nmazatLayer=vec4(mazatId,0.,0.,1.);\n");
+        if (garment && m.isMToonMaterial)
+          s.fragmentShader = s.fragmentShader.replace("col += totalEmissiveRadiance;", `
+            col += totalEmissiveRadiance;
+            #if NUM_DIR_LIGHTS == 1 && defined(USE_SHADOWMAP)
+              col *= mix(vec3(1.),vec3(.62,.645,.71),mazatCast*(1.-smoothstep(.22,.74,shadow)));
+            #endif
+          `);
+      };
+      m.needsUpdate = true;
+    }
+  });
+
+  function update(next, direction) {
+    const { outline, clothing } = next ?? settings;
+    strength.value = Math.min(1, clothing / 65);
+    uniforms.width.value = outline / 100;
+    sun.position.copy(direction ?? oldPosition).normalize().multiplyScalar(6).add(sun.target.position);
+    sun.castShadow = renderer.shadowMap.enabled = sun.intensity > 0;
+  }
+  update();
+  return {
+    update, settings,
+    isFabric: m => slots.has(m.isOutline ? m.name.replace(/ \(Outline\)$/, "") : m.name),
+    render(camera) {
+      renderer.getDrawingBufferSize(size);
+      target.setSize(size.x, size.y);
+      uniforms.clip.value.set(camera.near, camera.far);
+      uniforms.pixel.value.set(1 / size.x, 1 / size.y);
+      const prev = renderer.getRenderTarget();
+      // Clear both attachments to zero, including the ID behind hair and
+      // transparent pixels. Composite the kit's solid background afterwards.
+      const bg = scene.background;
+      const clear = renderer.getClearColor(new T.Color()), alpha = renderer.getClearAlpha();
+      const color = bg?.isColor ? bg : clear, opacity = bg?.isColor ? 1 : alpha;
+      uniforms.backdrop.value.set(color.r * opacity, color.g * opacity, color.b * opacity, opacity);
+      scene.background = null;
+      renderer.setClearColor(0, 0);
+      renderer.setRenderTarget(target);
+      try {
+        renderer.render(scene, camera);
+      } finally {
+        renderer.setRenderTarget(prev);
+        renderer.setClearColor(clear, alpha);
+        scene.background = bg;
+      }
+      renderer.render(quad, eye);
+    },
+    dispose() {
+      for (const [mesh, cast, receive] of meshes) {
+        mesh.castShadow = cast;
+        mesh.receiveShadow = receive;
+      }
+      for (const undo of patched.values()) undo();
+      sun.shadow.dispose();
+      sun.shadow = oldSettings;
+      sun.target.position.copy(oldTarget);
+      sun.target.updateMatrixWorld();
+      sun.position.copy(oldPosition);
+      sun.castShadow = oldCast;
+      renderer.shadowMap.enabled = oldShadow;
+      renderer.shadowMap.type = oldType;
+      target.dispose();
+      quad.geometry.dispose();
+      shader.dispose();
+    },
+  };
 }
 
 // This module also ships standalone in the Three.js integration kit.

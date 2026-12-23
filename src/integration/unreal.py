@@ -22,6 +22,7 @@ def studio_master(folder, mode, retro):
     mat.set_editor_property("blend_mode", u.BlendMode.BLEND_TRANSLUCENT if transparent else u.BlendMode.BLEND_MASKED)
     mat.set_editor_property("opacity_mask_clip_value", .5)
     lib.set_material_usage(mat, u.MaterialUsage.MATUSAGE_SKELETAL_MESH)
+    lib.set_material_usage(mat, u.MaterialUsage.MATUSAGE_MORPH_TARGETS)
     def node(kind, x, y, **values):
         obj = lib.create_material_expression(mat, getattr(u, "MaterialExpression" + kind), x, y)
         for k, v in values.items():
@@ -92,7 +93,8 @@ def studio_mesh(folder, original, light, retro):
         raise RuntimeError("Could not create studio mesh")
     slots = list(mesh.get_editor_property("materials"))
     a, e = map(math.radians, [light["azimuth"], light["elevation"]])
-    direction = u.LinearColor(math.cos(a)*math.cos(e), math.sin(a)*math.cos(e), math.sin(e), 1)
+    # The portrait camera looks along -X, so image right is world -Y.
+    direction = u.LinearColor(math.cos(a)*math.cos(e), -math.sin(a)*math.cos(e), math.sin(e), 1)
     if retro:
         a, e = map(math.radians, [light["azimuth"] - 31, light["elevation"] - 41])
         z = .68*math.cos(e) - .91*math.sin(e)

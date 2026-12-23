@@ -1,5 +1,7 @@
 # VRM 1.0 shader compatibility
 
+For a new import start with the [current kit workflow](../.agents/skills/import-mazat/SKILL.md). The measurements below predate the updated Anime garment outlines and directional shadows. Use the matching kit PNG to check current results in your target renderer.
+
 ## Style checks on 17 December 2026
 
 Read the [agent import skill](../.agents/skills/import-mazat/SKILL.md) for the commands and troubleshooting steps. The Windows check used Akane (Anime), Momo (Chibi) and Nox (PS2). The exported VRMs had identical SHA-256 hashes across the three game kits. Blender read the same files from the Three.js kit. All twelve cases produced a portrait. The comparison used each exported model's Mazat reference in its rest pose. Only Three.js was evaluated for pixel equality.

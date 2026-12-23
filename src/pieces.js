@@ -282,6 +282,14 @@ export async function pieces(model, p, rig, load, fabricMap, color) {
         }
         index = new Uint16Array(visible);
       }
+      // The racing suit's base layer already hugs the skin.
+      const hem = row.id === "Tops-148" && row.parts[0][rig].file === file
+        ? null : hemFits.get(row.family ?? row.id);
+      if (hem) {
+        pos = pos.slice();
+        normal = normal.slice();
+        fitHem(pos, normal, unit, hem, row.id === "Tops-148");
+      }
       pos = fitCut(
         pos,
         row,
@@ -407,6 +415,7 @@ export async function pieces(model, p, rig, load, fabricMap, color) {
         maps.set(i, await fabricMap(part.map));
         if (
           fabricInfo.key === "InnerTop-Initial_010.0" &&
+          !p.preserveFullBody &&
           !p.textures[fabricInfo.key] &&
           !p.textures[i]
         ) {
@@ -611,18 +620,21 @@ export async function dress(
   detail = false,
   toenails,
   suit = false,
+  preserveFullBody = false,
+  contact,
 ) {
   const src = pixels(png),
     { width, height } = src,
     data = new Uint8Array(width * height * 4);
-  const apply = (a, mask = false) => {
+  const apply = (a, mask = false, limit) => {
     const c = a.channels;
     for (let y = 0, i = 0; y < height; y++) {
       const row = Math.floor((y * a.height) / height) * a.width;
       for (let x = 0; x < width; x++, i += 4) {
         const j = (row + Math.floor((x * a.width) / width)) * c;
         if (mask) {
-          if (a.data[j] < 128) data[i + 3] = 0;
+          if (a.data[j] < 128 && (!limit || limit((x + 0.5) / width, (y + 0.5) / height)))
+            data[i + 3] = 0;
           continue;
         }
         const alpha = c === 4 ? a.data[j + 3] / 255 : 1;
@@ -688,8 +700,16 @@ export async function dress(
 
   // The suit shares skin UVs and coverage, but has its own opaque base.
   async function masked() {
-    for (const file of new Set(rows.flatMap((row) => row.mask)))
-      apply(pixels(await load("pieces/" + file)), true);
+    if (preserveFullBody)
+      return encode({ width, height, data, channels: 4 }, { zlib: { level: 1 } });
+    // Limit the stock mask to measured contact. Other layers retain their
+    // own coverage, including when two items share the same mask file.
+    const masks = new Map();
+    for (const row of rows)
+      for (const file of row.mask)
+        masks.set(file, row.slot === "Tops" && (masks.get(file) ?? true));
+    for (const [file, shirt] of masks)
+      apply(pixels(await load("pieces/" + file)), true, shirt && contact);
     // The three harness variants ship with a completely white body mask.
     // Their leggings share the body UVs. Hide only the covered pelvis and leg
     // islands, leaving an inset at the waistband and ankle hems for movement.
@@ -905,6 +925,50 @@ function skirtPanel(row) {
     row.id !== "Bottoms-131"
   );
 }
+// Target the visible edge, including tops cropped on their texture atlas.
+// [hem height, blend above, width reduction, depth reduction, front pivot]
+// in bind space, with a second profile where the broader rig needs more ease.
+const hemFits = new Map([
+  ["Tops-115126bfcfd4b272", [[1.05, 0.055, 0.14, 0.17, 0.103], [1.05, 0.11, 0.105, 0.15, 0.067]]],
+  ["Tops-029", [[0.969, 0.096, 0.127, 0.13, 0.115], [0.969, 0.1, 0.094, 0.095, 0.09]]],
+  ["Tops-152", [[1.006, 0.108, 0.094, 0.19, 0.088], [1.006, 0.07, 0.073, 0.15, 0.081]]],
+  ["Tops-148", [[0.953, 0.133, 0.08, 0.125, 0.06], [0.95, 0.14, 0.09, 0.09, 0.12]]],
+  ["Tops-Football", [[0.882, 0.146, 0.123, 0.093, 0.029]]],
+  ["Tops-Polo", [[0.902, 0.115, 0.06, 0.075, 0.135]]],
+]);
+
+function fitHem(pos, normal, unit, [base, broad = base], keepFront) {
+  const [edge, rise, width, depth, center] = unit === 1 ? base : broad;
+  const pivot = center * unit;
+  const start = edge - 0.09;
+  for (let i = 0; i < pos.length; i += 3) {
+    const y = pos[i + 1] / unit;
+    if (y >= edge + rise || y <= start) continue;
+    const rising = y < edge;
+    const t = rising ? (y - start) / 0.09 : (edge + rise - y) / rise;
+    // Leave the racing suit's front panel clear of the thigh in a deep bend.
+    const u = keepFront ? Math.max(0, Math.min(1, (0.09 - pos[i + 2] / unit) / 0.09)) : 1;
+    const side = u * u * (3 - 2 * u);
+    const vertical = t * t * (3 - 2 * t);
+    const taper = vertical * side;
+    const slope = side * 6 * t * (1 - t) / ((rising ? 0.09 : -rise) * unit);
+    const forward = -vertical * 6 * u * (1 - u) / (0.09 * unit);
+    const sx = 1 - width * taper, sz = 1 - depth * taper;
+    const x = pos[i], z = pos[i + 2] - pivot;
+    pos[i] = x * sx;
+    pos[i + 2] = pivot + z * sz;
+
+    // Inverse transpose of the taper keeps the original smooth shading.
+    const nx = normal[i] / sx;
+    const nz = (normal[i + 2] + nx * x * width * forward) / (sz - z * depth * forward);
+    const ny = normal[i + 1] + slope * (width * x * nx + depth * z * nz);
+    const length = Math.hypot(nx, ny, nz) || 1;
+    normal[i] = nx / length;
+    normal[i + 1] = ny / length;
+    normal[i + 2] = nz / length;
+  }
+}
+
 // Fit in the common T-pose, before measuring the shirt's clearance. Source
 // arrays point into the reusable library cache. Only change private copies.
 function fitCut(source, row, unit, underCape) {
@@ -915,11 +979,23 @@ function fitCut(source, row, unit, underCape) {
     (/short|cutoff/i.test(cutName(row)) || row.id === "Bottoms-131");
   const belt = row.id === "Bottoms-d273f9f381ebe19d",
     poncho = row.id === "Outerwear-Initial_010";
-  if (!skirt && !shorts && !poncho && !belt && !sleeve) return source;
+  const hoodie = unit === 1 && row.id === "Tops-Initial_050";
+  if (!skirt && !shorts && !poncho && !belt && !sleeve && !hoodie) return source;
   const pos = source.slice();
   const fall = (y, c, w) => Math.exp(-(((y - c) / w) ** 2));
   for (let i = 0; i < pos.length; i += 3) {
     let [x, y, z] = [pos[i] / unit, pos[i + 1] / unit, pos[i + 2] / unit];
+    if (hoodie && y < 0.88) {
+      // Straighten the flared stock cut while keeping the ribbed band.
+      const drop = Math.max(0, 0.873 - y);
+      x /= 1 + 18 * drop * drop;
+      if (z < 0) z /= 1 + 18 * drop * drop;
+    }
+    if (hoodie && !sleeve) {
+      pos[i] = x * unit;
+      pos[i + 2] = z * unit;
+      continue;
+    }
     if (sleeve) {
       const arm =
         Math.min(1, Math.max(0, (Math.abs(x) - 0.114) / 0.075)) *
