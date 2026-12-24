@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.0 — Milsim gear, clothing fixes and Anime outlines
+
+- Added milsim uniforms, helmets, body armor, chest rigs, gloves, boots and packs.
+- Fixed clothing clipping around sleeves, waistbands and layered gear. Hoods now tuck hair underneath.
+- Updated the default Anime shader to outline garment perimeters, keeping overlapping layers distinct without outlining every buckle.
+
 ## 1.1.0 — More male hairstyles and tops added
 
 - Nine new hairstyles include Caesar crop, Windswept spikes, High quiff, Ivy side part, Neat side part, Curtain part, Warrior tail, Short high top and Short afro.

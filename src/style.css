@@ -11,6 +11,8 @@
   --ink: #0d0e11;
   --serif: "Cormorant Garamond Variable", Georgia, serif;
   --gutter: clamp(24px, 5.55vw, 124px);
+  /* Match the site's centered content limit, leaving the media full bleed. */
+  --hero-edge: calc((100% - 1460px) / 2);
 }
 * {
   box-sizing: border-box;
@@ -136,7 +138,7 @@ body:has(#landing:not([hidden])) #home {
 }
 #home-actions {
   width: 100%;
-  padding: clamp(17px, 2vw, 35px) 3.5vw;
+  padding: clamp(17px, 2vw, 35px) max(3.5vw, var(--hero-edge));
   gap: 9px;
 }
 #home-actions button {
@@ -174,6 +176,7 @@ body:has(#landing:not([hidden])) #home {
   color: var(--gold);
 }
 .hero {
+  --hero-gutter: max(var(--gutter), var(--hero-edge));
   position: relative;
   isolation: isolate;
   overflow: hidden;
@@ -216,9 +219,9 @@ body:has(#landing:not([hidden])) #home {
   );
 }
 .copy {
-  width: clamp(405px, 37vw, 730px);
-  margin-inline-start: var(--gutter);
-  margin-top: 2.4vw;
+  width: clamp(405px, 37vw, 620px);
+  margin-inline-start: var(--hero-gutter);
+  margin-top: min(2.4vw, 40px);
   text-align: center;
 }
 .crest,
@@ -226,7 +229,7 @@ body:has(#landing:not([hidden])) #home {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 1.15vw;
+  gap: min(1.15vw, 20px);
   color: var(--gold);
 }
 .crest {
@@ -274,7 +277,7 @@ body:has(#landing:not([hidden])) #home {
 }
 h1 {
   font:
-    600 clamp(86px, 8.35vw, 168px) / 1.15 Cinzel,
+    600 clamp(86px, 8.35vw, 140px) / 1.15 Cinzel,
     serif;
   text-transform: uppercase;
   display: flex;
@@ -302,7 +305,7 @@ h1 span:nth-child(5) {
   animation-delay: 0.32s;
 }
 .subtitle {
-  margin-top: -0.5vw;
+  margin-top: max(-0.5vw, -9px);
   font-weight: 530;
   text-transform: uppercase;
   font-size: clamp(10px, 0.94vw, 17px);

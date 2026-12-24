@@ -37,10 +37,6 @@
   :root[dir="rtl"] .hero::before {
     scale: -1 1;
   }
-  :root[dir="rtl"] .cinema .scenes {
-    right: auto;
-    left: var(--gutter);
-  }
   :root[dir="rtl"] .naming #name {
     padding: 10px 15px 10px 32px;
   }

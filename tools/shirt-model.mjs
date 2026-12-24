@@ -38,7 +38,8 @@ export async function capture({
 }) {
   const recipe = sculptStarter(body === "Male" ? "Rimor" : "Astrid");
   recipe.build = build;
-  recipe.wear.Tops = top;
+  if (top === null) delete recipe.wear.Tops;
+  else recipe.wear.Tops = top;
   recipe.wear.Bottoms = bottom;
   recipe.tints = {};
   if (preserveFullBody) recipe.preserveFullBody = true;
@@ -56,9 +57,13 @@ export async function capture({
   const parts = [];
   for (const p of doc.meshes[node.mesh].primitives) {
     const m = doc.materials[p.material];
+    // With no shirt, the male starter's ribbed tank is the outer hem.
+    const fabric = m.extras?.mazatFabric;
     const slot = /_Body_\d+_SKIN/.test(m.name)
       ? "Skin"
-      : m.extras?.mazatFabric?.slot;
+      : top === null && fabric?.key === "InnerTop-003.layer"
+        ? "Tops"
+        : fabric?.slot;
     if (
       !(arms || torso ? ["Tops", "Skin", "InnerTop"] : ["Tops", "Bottoms"]).includes(
         slot,

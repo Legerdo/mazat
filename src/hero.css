@@ -18,7 +18,7 @@
 .cinema .scenes {
   display: flex;
   position: absolute;
-  right: var(--gutter);
+  inset-inline-end: var(--hero-gutter);
   bottom: 6%;
   background: #1a1a1c99;
   padding: 0 6px;
@@ -68,6 +68,7 @@
   }
   .cinema .scenes {
     bottom: 5px;
+    inset-inline-end: auto;
     right: 50%;
     transform: translateX(50%);
   }

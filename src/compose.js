@@ -738,7 +738,7 @@ export async function compose(p, lib, load, beforeSculpt) {
     if (p.wear?.Bottoms || (p.build === "Chibi" && p.wear?.Tops))
       fitDrape(model, false);
   }
-  const hood = ["Outerwear-Ghillie", "Outerwear-Rain"].includes(p.wear?.Outerwear);
+  const hood = ["Outerwear-Ghillie", "Outerwear-Rain", "Outerwear-Initial_013", "Outerwear-Initial_014"].includes(p.wear?.Outerwear);
   if (!imported && (hood || enabled(p.hat) || p.comms === "headset"))
     tuckHair(model, hood ? "shemagh" : p.hat, p.comms, p.optics, p.opticsRaised);
   if (p.build === "Chibi") {

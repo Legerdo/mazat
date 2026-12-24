@@ -1,4 +1,33 @@
-# Shirt fit in motion
+# Shirt fit review
+
+## Front and back gallery
+
+In the source checkout, double-click **Review Shirts.cmd** on Windows or run
+`npm run review:shirts`. Install development dependencies with `npm ci` on a
+fresh checkout. The renderer uses Chrome or Edge, or you can install Chromium
+with `npx playwright-core install chromium`.
+
+The [local gallery](http://127.0.0.1:46128/) opens and fills in while the
+script renders. Keep the terminal running. Agents can use
+`npm run review:shirts -- --no-open` and open the same URL in the user's browser.
+Each eligible garment tile gets two views of its default finish on each
+applicable Athletic starter. Both wear starter trousers. Undershirts are
+shown alone, tops over the starter underlayer and outerwear over a plain
+T-shirt. The arms are slightly apart to expose side seams.
+
+Click a view to enlarge it. Typing a note flags that fit for repair. Use
+**Looks good** to mark a reviewed fit, or click the active status to clear it.
+Notes and statuses autosave by body and item ID in
+`exports/shirt-review/notes.json`, outside Git and the published build.
+**Export notes** downloads every card without images, even when filtered.
+An empty status means unreviewed. The download includes edits still waiting
+to save locally. Failed saves retry while the review is open.
+
+Screenshots live in memory. Starting another batch discards the previous
+previews and retains the feedback. Ctrl+C or closing the last gallery tab
+for a minute stops the server. A static review complements the motion checks below.
+
+## Shirt fit in motion
 
 Run from the source checkout with the usual editor dependencies installed. Start with a single cut when iterating. The full run takes longer and builds each visible top on both rigs with dark jeans. No browser or running editor is required.
 

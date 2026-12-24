@@ -58,7 +58,8 @@ export function fitDrape(model, sculpted) {
     const drape = slot === "Tops" ? panel : info;
     const skirt = !!drape?.skirt;
     const matched = !cuffs && model.waistFit?.get(p.attributes.POSITION);
-    const shirt = (slot === "Tops" && !skirt) || !!matched;
+    const tank = p.attributes.POSITION === model.waistShell;
+    const shirt = ((slot === "Tops" || tank) && !skirt) || !!matched;
     // Long split fronts need more independent movement on either side.
     const split = shirt && splitFront.test(info?.key);
     const tails = split || (shirt && /^Tops-(031|Initial_061)\./.test(info?.key));

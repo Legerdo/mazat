@@ -3,6 +3,7 @@ import { cinchSleeve, overPlate } from "./equipment.js";
 import { bald, defaultScalp } from "./hair.js";
 import { accessories } from "./ornaments.js";
 import { enabled } from "./traits.js";
+import { schoolBlazer, exposedArms } from "./shirt-fit.js";
 import { polish } from "./footwear.js";
 import {
   wardrobeCatalog,
@@ -46,9 +47,11 @@ export const styles = {
   Hanege: "Flyaways",
   Base: "Scalp",
 };
+const lightCarrier = (id) =>
+  ["Outerwear-Slick", "Outerwear-Police", "Outerwear-ChestRig"].includes(id);
 const carrier = (id) =>
   /^(InnerTop|Outerwear)-(Loaded|Plate)Carrier$/.test(id) ||
-  ["Outerwear-Slick", "Outerwear-Police", "Outerwear-ChestRig", "InnerTop-SoftArmor"].includes(id);
+  lightCarrier(id) || id === "InnerTop-SoftArmor";
 
 export function selectPiece(p, slot, id, catalog = []) {
   const hair = Object.hasOwn(styles, slot),
@@ -281,6 +284,20 @@ export async function pieces(model, p, rig, load, fabricMap, color) {
             visible.push(index[k], index[k + 1], index[k + 2]);
         }
         index = new Uint16Array(visible);
+      }
+      // The blazers include an entire dress shirt. Its elbow can pass
+      // through the jacket when bent. Keep the visible placket and cuffs.
+      if (schoolBlazer(row.id) && n === 2476) {
+        const keep = [];
+        for (let k = 0; k < index.length; k += 3) {
+          const face = index.subarray(k, k + 3);
+          if (face.every(i => {
+            const span = Math.abs(pos[3 * i]) / unit;
+            return span > 0.19 && span < 0.47;
+          })) continue;
+          keep.push(...face);
+        }
+        index = new Uint16Array(keep);
       }
       // The racing suit's base layer already hugs the skin.
       const hem = row.id === "Tops-148" && row.parts[0][rig].file === file
@@ -705,11 +722,17 @@ export async function dress(
     // Limit the stock mask to measured contact. Other layers retain their
     // own coverage, including when two items share the same mask file.
     const masks = new Map();
-    for (const row of rows)
+    for (const row of rows) {
+      // These sleeveless cuts inherited a long-sleeve cutout on the back
+      // of the arm. Only the center island under the bodice needs a cut.
+      const limit = exposedArms(row.id)
+        ? (u, v) => u > 0.25 && u < 0.75 && (!contact || contact(u, v))
+        : row.slot === "Tops" && contact;
       for (const file of row.mask)
-        masks.set(file, row.slot === "Tops" && (masks.get(file) ?? true));
-    for (const [file, shirt] of masks)
-      apply(pixels(await load("pieces/" + file)), true, shirt && contact);
+        if (!masks.has(file) || !limit) masks.set(file, limit);
+    }
+    for (const [file, limit] of masks)
+      apply(pixels(await load("pieces/" + file)), true, limit);
     // The three harness variants ship with a completely white body mask.
     // Their leggings share the body UVs. Hide only the covered pelvis and leg
     // islands, leaving an inset at the waistband and ankle hems for movement.
@@ -747,6 +770,7 @@ function fitCarrier(source, row, wear, unit, antenna) {
   const cover = row.slot === "Tops" || row.slot === "Onepiece";
   const underArmor = carrier(wear.Outerwear) && cover;
   if (!underArmor && (!inner || (!shell && !cover))) return source;
+  const fitted = lightCarrier(wear.Outerwear);
   const loaded = wear.InnerTop === "InnerTop-LoadedCarrier";
   const soft = wear.InnerTop === "InnerTop-SoftArmor";
   const open = ["Tops-Field", "Tops-Aloha", "Tops-153c3ae7055ec2e0"].includes(wear.Tops);
@@ -769,13 +793,10 @@ function fitCarrier(source, row, wear, unit, antenna) {
       const panel = ramp(y, 890, 945) * ramp(y, 1220, 1170) * ramp(a, 142, 82);
       const side = band * ramp(a, 192, 145);
       out[i] *= 1 - 0.075 * side;
-      out[i + 2] *= 1 - 0.09 * Math.max(panel, side);
-      if (["Outerwear-Police", "Outerwear-Slick", "Outerwear-ChestRig"].includes(wear.Outerwear)) {
-        // Seat the sleeve seam below the narrow strap and tuck the placket
-        // underneath the fitted hem, leaving the collar and tail loose.
-        const shoulder = ramp(a, 28, 62) * ramp(a, 141, 100) * ramp(y, 1160, 1230);
-        out[i + 1] -= scale * 9 * shoulder;
-        out[i + 2] *= 1 - 0.13 * shoulder;
+      out[i + 2] *= 1 - 0.09 * Math.max(fitted ? panel * ramp(y, 1120, 1050) : panel, side);
+      if (fitted) {
+        // Only tuck the lower placket. Compressing the shoulder here
+        // pushed the fabric through the skin under narrow straps.
         if (z > 0) out[i + 2] *= 1 - 0.10 * ramp(a, 99, 44) * ramp(y, 902, 939) * ramp(y, 1030, 980);
       }
       continue;
@@ -979,6 +1000,31 @@ function fitCut(source, row, unit, underCape) {
     (/short|cutoff/i.test(cutName(row)) || row.id === "Bottoms-131");
   const belt = row.id === "Bottoms-d273f9f381ebe19d",
     poncho = row.id === "Outerwear-Initial_010";
+  // Round the crown over the hair cap without moving the collar seam.
+  if (row.id === "Outerwear-Initial_013" || row.id === "Outerwear-Initial_014") {
+    const pos = source.slice();
+    for (let i = 0; i < pos.length; i += 3) {
+      const t = Math.max(0, Math.min(1, (pos[i + 1] / unit - 1.31) / 0.125));
+      const lift = t * t * (3 - 2 * t);
+      pos[i] *= 1 + (unit > 1 ? 0.1 : 0.045) * lift;
+      pos[i + 1] += unit * 0.009 * lift;
+      pos[i + 2] += (pos[i + 2] + unit * 0.032) * (pos[i + 2] < 0 ? 0.14 : 0.04) * lift;
+    }
+    return pos;
+  }
+  // Lift narrow straps clear of the shirt without inflating the waist.
+  if (lightCarrier(row.id) || row.id === "InnerTop-SoftArmor" || row.id === "Outerwear-Initial_015") {
+    const pos = source.slice();
+    const scarf = row.id === "Outerwear-Initial_015";
+    const rise = row.id === "InnerTop-SoftArmor" ? 0.011 : row.id === "Outerwear-Police" ? 0 : 0.005;
+    for (let i = 0; i < pos.length; i += 3) {
+      const y = pos[i + 1] / unit;
+      const t = Math.max(0, Math.min(1, (y - 1.13) / 0.12));
+      pos[i + 1] += unit * (scarf ? 0.015 : rise * t);
+      pos[i + 2] *= scarf ? 1.14 : 1 + 0.08 * t;
+    }
+    return pos;
+  }
   const hoodie = unit === 1 && row.id === "Tops-Initial_050";
   if (!skirt && !shorts && !poncho && !belt && !sleeve && !hoodie) return source;
   const pos = source.slice();

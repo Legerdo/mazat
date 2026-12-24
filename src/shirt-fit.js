@@ -1,6 +1,9 @@
 import { stream, syncBounds } from "./fit.js";
 import atlas from "./shirt-coverage.json" with { type: "json" };
 
+export const schoolBlazer = id => /^Tops-(12[3-6]|13[1-4])$/.test(id);
+export const exposedArms = id => id === "Tops-147" || id === "Tops-155";
+
 // Only use a stock cutout where the exposed body touched this cut during
 // the motion sweep. Share a contact map across finishes of the same mesh.
 export function shirtContact(garments, rig, build) {
@@ -85,7 +88,7 @@ function trim(model, primitive, inside, contact) {
   }
 }
 
-const width = 224,
+const width = 280,
   height = 136;
 const pixel = 0.003;
 // Project each opaque fabric triangle on the XY plane in the bind pose.
@@ -158,6 +161,11 @@ function surfaces(model) {
 export function coverUnderarms(model, maps, rig, coverage, { preserveFullBody, contact }) {
   const { tops, inside } = surfaces(model);
   if (!tops.length) return;
+  // The overhanging panels on these cuts can project over a bare arm.
+  const [cut] = model.doc.materials[tops[0].material].extras.mazatFabric.key.split(".");
+  if (exposedArms(cut)) return;
+  // The closed blazer sleeves also cover the elbow when fully flexed.
+  const limit = schoolBlazer(cut) ? 0.39 : 0.286;
   const scale = rig === "Rimor" ? 1.17 : 1;
   const near = new Float32Array(width * height).fill(-Infinity);
   const far = new Float32Array(width * height).fill(Infinity);
@@ -169,7 +177,7 @@ export function coverUnderarms(model, maps, rig, coverage, { preserveFullBody, c
     const x = X / scale,
       y = Y / scale,
       z = Z / scale;
-    if (Math.abs(x) < 0.05 || Math.abs(x) > 0.286 || y < 1.013 || y > 1.303)
+    if (Math.abs(x) < 0.05 || Math.abs(x) > limit || y < 1.013 || y > 1.303)
       return false;
     const k =
       Math.round(x / pixel + width / 2) +
@@ -205,8 +213,21 @@ export function nestWaist(
   textures,
   { preserveFullBody, contact },
 ) {
+  if (!top.some((r, k) => r && bottom[k])) return;
+  // The standalone ribbed tank is an outer waist layer even though its
+  // wardrobe slot is InnerTop. Never tuck a shell inside itself.
   const { tops, inside } = surfaces(model);
-  if (!tops.length || !top.some((r, k) => r && bottom[k])) return;
+  const tank = layers.find(
+    ({ outer, primitive }) =>
+      outer &&
+      model.doc.materials[primitive.material].extras?.mazatFabric?.slot === "InnerTop",
+  );
+  if (!tops.length && !tank) return;
+  if (tank) model.waistShell = tank.attributes.POSITION;
+  // An open coat spans both legs. Rays from inside a trouser leg can
+  // hit the opposite panel, even on the exposed side of the fly.
+  const openCoat = tops.some(p =>
+    model.doc.materials[p.material].extras.mazatFabric.key.startsWith("Tops-Initial_061."));
   const custom = layers.some(
     ({ primitive: p }) =>
       textures?.[p.material] ||
@@ -232,6 +253,12 @@ export function nestWaist(
     }
     depth[k] = n;
     if (!bottom[k]) continue;
+    if (tank) {
+      // Keep the original tank profile in fitLayer. Its close hem already
+      // allows 18 mm of ease. Nest the excess plus a margin for leg motion.
+      tuck[k] = Math.min(0.028, Math.max(0, bottom[k] - top[k] - 0.009));
+      continue;
+    }
     const tight = clamp((bottom[k] + 0.038 - top[k]) / 0.03);
     tuck[k] = clamp(n / 6) * (0.008 + tight * 0.011);
     // Vertices straddling a boundary receive only a fraction of the inset.
@@ -257,10 +284,18 @@ export function nestWaist(
   const pants = layers.filter((l) => !l.outer).map((l) => l.primitive);
   for (const p of [...pants, ...inside]) {
     const a = p.attributes.POSITION;
+    if (a === model.waistShell) continue;
     const skin = /_Body_\d+_SKIN/.test(model.doc.materials[p.material].name);
-    if (!custom && pants.includes(p)) trim(model, p, cover);
-    if (skin && preserveFullBody) continue;
-    if (!custom && skin) {
+    // Under a tank the body follows the waistband, but keeps its shape.
+    // Only the trousers themselves may hide skin in the normal export.
+    if (!tank && skin && preserveFullBody) continue;
+    if (!tank && !custom && pants.includes(p)) {
+      const behindPanel = (x, y, z) =>
+        (!openCoat || Math.abs(x) > 0.055 * scale || z < -0.02 * scale) &&
+        cover(x, y, z);
+      trim(model, p, behindPanel);
+    }
+    if (!preserveFullBody && !custom && skin) {
       const waistband = (x, y, z) => {
         if (y < 0.56 * scale || y > 0.92 * scale || Math.abs(x) > 0.2 * scale)
           return false;
@@ -283,7 +318,8 @@ export function nestWaist(
       // A single triangle can straddle the waistband and shirt. Keep
       // coverage under trousers independent from shirt contact.
       trim(model, p, waistband);
-      trim(model, p, (x, y, z) => cover(x, y, z) || waistband(x, y, z), contact);
+      if (!tank)
+        trim(model, p, (x, y, z) => cover(x, y, z) || waistband(x, y, z), contact);
     }
     if (seen.has(a)) continue;
     seen.add(a);
@@ -308,6 +344,11 @@ export function nestWaist(
             blend[i / 3],
             clamp((depth[h] - 1) / 5) * clamp((30 - j) / 16),
           );
+      }
+      if (tank) {
+        // Only the front hip points penetrate. Leave the side seams and seat alone.
+        const front = clamp((z - 0.048) / 0.03);
+        inset = skin ? 0 : inset * front;
       }
       const amount =
         inset *

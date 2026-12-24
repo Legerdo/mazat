@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mazat · Wardrobe review</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--line:#33343a;--orange:#ffad55;--muted:#a6a8b2}
+body{background:#101113;color:#f5f5f6;font:14px/1.45 system-ui,sans-serif;margin:0}
+main,header>div{width:min(1520px,94%);margin:auto}
+header{position:sticky;top:0;background:#101113f7;border-bottom:1px solid var(--line);z-index:1}
+header>div{padding:14px 0;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+h1,h2,p{margin:0}h1{font-size:19px;font-weight:600;letter-spacing:-.6px}h1 span{color:var(--orange);font-weight:800}
+button,input,select,textarea{font:inherit;padding:9px 12px;border:1px solid var(--line);background:#1b1c20;color:inherit;border-radius:8px;min-width:0}
+button,select{cursor:pointer}
+button:hover,select:hover{border-color:#a8a8b3}
+:focus-visible{outline:2px solid var(--orange);outline-offset:2px}
+#download{background:var(--orange);color:#21160b;font-weight:650;border:none}
+#saved{margin-left:auto;color:var(--muted);font-size:13px}
+nav,.bar,.title,footer{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+nav{flex-basis:100%}
+nav input{flex:1;min-width:160px}
+.group{display:flex;background:#202125;border-radius:9px;padding:3px;gap:2px}
+.group button{border:0;background:none;color:#c4c6ce;padding:7px 13px;font-weight:500}
+.group [aria-pressed=true]{background:#41424a;color:white}
+.group button:hover{background:#34353c}
+.bar{padding:18px 0;color:var(--muted);font-size:13px}
+#progress{margin-left:auto;color:var(--orange);font-variant-numeric:tabular-nums}
+#grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;padding-bottom:40px}
+article{background:#1b1c20;border:1px solid var(--line);border-radius:14px;padding:14px;content-visibility:auto;contain-intrinsic-size:auto 540px}
+article[data-status=fix]{border-color:#c87d39}
+.title{margin:0 2px 12px}h2{font-size:16px;letter-spacing:-.3px}
+small{color:var(--muted);font-size:12px}
+.title b{margin-left:auto;color:#d2d4df;font-size:12px;font-weight:500}
+.photos{display:grid;grid-template-columns:1fr 1fr;gap:5px}
+.shot{display:block;position:relative;overflow:hidden;padding:0;aspect-ratio:6/7;background:#282a31;border:0;cursor:zoom-in}
+.shot:disabled{cursor:wait}
+.shot img{width:100%;display:block}
+.shot span{position:absolute;bottom:9px;left:9px;background:#15161ada;color:white;font-size:11px;font-weight:650;letter-spacing:.6px;border-radius:5px;padding:4px 7px}
+textarea{display:block;resize:vertical;width:100%;background:#121316;margin-top:12px;min-height:60px}
+footer{margin-top:10px}footer small{margin-right:auto}
+footer button{font-weight:550;font-size:13px;padding:6px 11px}
+[data-value=fix][aria-pressed=true]{background:#492c18;border-color:#ab622b;color:#ffc584}
+[data-value=ok][aria-pressed=true]{background:#1e3931;border-color:#467f6a;color:#93e0bd}
+dialog{border:0;background:#191a1f;border-radius:12px;padding:10px;max-width:96vw;max-height:96vh}
+dialog::backdrop{background:#07080bd9}
+dialog img{max-height:82vh;max-width:90vw;display:block;border-radius:6px}
+dialog div{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
+#warning,.error{color:#ffc584;white-space:pre-wrap;overflow-wrap:anywhere}
+#warning:not(:empty){padding:12px;background:#40291a;position:sticky;top:0;z-index:2}
+@media(max-width:900px){#grid{grid-template-columns:1fr}header{position:static}.group button{padding:7px 8px}#saved{order:1}.title small{display:none}#download{margin-left:auto}}
+</style>
+<div id="warning" role="alert"></div>
+<header><div>
+<h1><span>Mazat</span> &nbsp; Wardrobe review</h1>
+<div id="saved" role="status">Notes save locally</div>
+<button id="download">Export notes</button>
+<nav>
+<div class="group" id="categories" aria-label="Category"></div>
+<select aria-label="Body" id="body"><option value="">Both builds</option><option>Female</option><option>Male</option></select>
+<select aria-label="Review status" id="filter"><option value="any">All items</option><option value="">Unreviewed</option><option value="fix">Needs fixing</option><option value="ok">Looks good</option><option value="note">Has notes</option><option value="error">Render errors</option></select>
+<input id="search" type="search" placeholder="Find a garment or ID…" aria-label="Search garments">
+</nav>
+</div></header>
+<main>
+<div class="bar"><span>Anime · Athletic &nbsp;/&nbsp; Starter pants &nbsp;/&nbsp; Outerwear over a T-shirt</span><span id="progress"></span></div>
+<div id="grid"></div>
+<p id="empty" hidden>No garments match this filter.</p>
+</main>
+<template id="card">
+<article>
+<div class="title"><h2></h2><small></small><b></b></div>
+<div class="photos">
+<button disabled class="shot"><img loading="lazy" decoding="async"><span>FRONT</span></button>
+<button disabled class="shot"><img loading="lazy" decoding="async"><span>BACK</span></button>
+</div>
+<p class="error"></p>
+<textarea aria-label="Notes" rows="2" maxlength="3000" placeholder="What needs fixing?"></textarea>
+<footer><small></small><button data-value="fix">Needs fixing</button><button data-value="ok">Looks good</button></footer>
+</article>
+</template>
+<dialog><div><strong></strong><button>Close &nbsp; ×</button></div><img alt="Enlarged garment"></dialog>
+<script type="module">
+const $ = s => document.querySelector(s);
+const {items,notes,session} = await fetch("/list").then(r=>r.json());
+const entries = new Map(notes.map(n=>[n.key,n]));
+const dialog = $("dialog");
+dialog.querySelector("button").onclick = () => dialog.close();
+dialog.onclick = e => { if(e.target === dialog) dialog.close() };
+let category = "All", ready = 0, failed = 0;
+const pending = new Map();
+const inFlight = new Set();
+const retries = new Map();
+let connectionWarning="",expired=false;
+function indicate(){
+  $("#saved").textContent = retries.size ? pending.size+" unsaved" : pending.size || inFlight.size ? "Saving…" : "Notes saved locally";
+  $("#warning").textContent=connectionWarning || (retries.size ? "Couldn’t save locally. Retrying automatically. Export notes before closing this tab." : "");
+}
+async function save(row){
+  if(expired || inFlight.has(row.key)) return;
+  clearTimeout(retries.get(row.key));
+  inFlight.add(row.key);
+  try{
+    while(!expired && pending.has(row.key)){
+      const value = pending.get(row.key);
+      const response = await fetch("/note",{method:"POST",signal:AbortSignal.timeout(10000),
+        headers:{"Content-Type":"application/json","X-Review":session},body:value});
+      if(!response.ok) throw Error("Save failed");
+      retries.delete(row.key);
+      if(pending.get(row.key)===value) pending.delete(row.key);
+    }
+  }catch{
+    if(!expired) retries.set(row.key,setTimeout(()=>save(row),5000));
+  }finally{
+    inFlight.delete(row.key);
+    indicate();
+  }
+}
+window.onbeforeunload = e => {if(pending.size) e.preventDefault()};
+const cards = items.map((item,i)=>{
+  const card = $("#card").content.firstElementChild.cloneNode(true);
+  const row = entries.get(item.key) ?? {...item,status:"",note:""};
+  entries.set(item.key,row);
+  const note = card.querySelector("textarea");
+  note.value=row.note;
+  card.querySelector("h2").textContent=item.label;
+  card.querySelector(".title b").textContent=item.body;
+  card.querySelector(".title small").textContent=item.category;
+  card.querySelector("footer small").textContent=item.id;
+  const buttons=card.querySelectorAll("[data-value]");
+  function paint(){
+    card.dataset.status=row.status;
+    for(const b of buttons) b.setAttribute("aria-pressed",b.dataset.value===row.status);
+  }
+  let debounce;
+  function changed(typing=false){
+    paint();
+    pending.set(row.key,JSON.stringify(row));
+    indicate();
+    clearTimeout(debounce);
+    if(typing) debounce=setTimeout(()=>save(row),250);
+    else save(row);
+    counts();
+  }
+  note.oninput=()=>{
+    row.note=note.value;
+    if(row.note.trim()) row.status="fix";
+    changed(true);
+  };
+  note.onblur=()=>{clearTimeout(debounce);if(pending.has(row.key)) save(row)};
+  for(const b of buttons) b.onclick=()=>{
+    row.status=row.status===b.dataset.value?"":b.dataset.value;
+    changed();
+    filter();
+  };
+  paint();
+  card.querySelectorAll(".shot").forEach((shot,j)=>{
+    const caption=item.label+" · "+item.body+" · "+(j?"Back":"Front");
+    shot.setAttribute("aria-label","Enlarge "+caption);
+    shot.onclick=()=>{
+      dialog.querySelector("strong").textContent=caption;
+      dialog.querySelector("img").src=shot.querySelector("img").src;
+      dialog.showModal();
+    };
+  });
+  $("#grid").append(card);
+  return {card,row,i};
+});
+for(const name of ["All",...new Set(items.map(i=>i.category))]){
+  const b=document.createElement("button");
+  b.textContent=name;
+  b.onclick=()=>{ category=name;filter() };
+  $("#categories").append(b);
+}
+function counts(){
+  const fixes=cards.filter(c=>c.row.status==="fix").length;
+  const unreviewed=cards.filter(c=>!c.row.status).length;
+  const visible=cards.filter(c=>!c.card.hidden).length;
+  $("#progress").textContent=visible+" shown · "+unreviewed+" unreviewed · "+fixes+" flagged · "+ready+"/"+items.length+" rendered"+(failed?" · "+failed+" errors":"");
+  $("#empty").hidden=visible>0;
+}
+function filter(){
+  for(const b of $("#categories").children) b.setAttribute("aria-pressed",b.textContent===category);
+  const query=$("#search").value.trim().toLowerCase(), state=$("#filter").value;
+  for(const {card,row} of cards){
+    const matches=state==="any" || state===row.status || (state==="note" && row.note.trim()) || (state==="error" && card.dataset.error);
+    card.hidden=!(matches && (category==="All" || row.category===category)
+      && (!$("#body").value || row.body===$("#body").value)
+      && (row.label+" "+row.id).toLowerCase().includes(query));
+  }
+  counts();
+}
+for(const id of ["#body","#filter","#search"]) $(id).oninput=filter;
+filter();
+$("#download").onclick=()=>{
+  const feedback=cards.map(c=>c.row);
+  const link=document.createElement("a");
+  link.href=URL.createObjectURL(new Blob([JSON.stringify(feedback,null,2)],{type:"application/json"}));
+  link.download="mazat-shirt-notes.json";
+  link.click();
+  setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+};
+const stream=new EventSource("/events/"+session);
+stream.onmessage=e=>{
+  const {i,error}=JSON.parse(e.data);
+  const {card,row}=cards[i];
+  if(card.dataset.done) return;
+  card.dataset.done="true";
+  if(error){
+    failed++;
+    card.dataset.error="true";
+    card.querySelector(".error").textContent=error;
+    filter();
+    return;
+  }
+  ready++;
+  card.querySelectorAll(".shot").forEach((b,j)=>{
+    const image=b.querySelector("img");
+    image.src="/image/"+i+"/"+j;
+    image.alt=row.label+" · "+row.body+" · "+(j?"Back":"Front");
+    b.disabled=false;
+  });
+  counts();
+};
+stream.addEventListener("expired",()=>{
+  expired=true;
+  for(const timer of retries.values()) clearTimeout(timer);
+  retries.clear();
+  stream.close();
+  dialog.close();
+  dialog.querySelector("img").removeAttribute("src");
+  for(const img of document.images) img.removeAttribute("src");
+  $("#grid").replaceChildren();
+  connectionWarning="A new review has started. Use the new tab or refresh this page.";
+  indicate();
+});
+stream.onerror=()=>{connectionWarning="Review disconnected. Keep the script running, or export your notes.";indicate()};
+stream.onopen=()=>{connectionWarning="";indicate()};
+</script>
+</html>

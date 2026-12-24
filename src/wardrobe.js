@@ -77,11 +77,11 @@ export function normalizeOutfit(p) {
       );
     }
   }
-  // Early urban tops used different UVs. Keep the rest of the outfit and
-  // discard only the retired material overrides when substituting a tee.
+  // Retired tops use different UVs. Keep other layers and their overrides.
   const top = p.wear?.Tops;
-  if (["Tops-Rib", "Tops-Compression", "Tops-Halter"].includes(top)) {
-    p = { ...p, wear: { ...p.wear, Tops: "Tops-Initial_1001" } };
+  if (["Tops-Rib", "Tops-Compression", "Tops-Halter", "Tops-157"].includes(top)) {
+    const replacement = top === "Tops-157" ? "Tops-Initial_050" : "Tops-Initial_1001";
+    p = { ...p, wear: { ...p.wear, Tops: replacement } };
     for (const field of ["tints", "textures"]) {
       if (p[field]) p[field] = Object.fromEntries(
         Object.entries(p[field]).filter(([key]) => !key.startsWith(top + ".")),

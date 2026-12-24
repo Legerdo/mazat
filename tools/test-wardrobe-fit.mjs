@@ -231,6 +231,49 @@ test("full body keeps skin indices and alpha, even under the seamless suit", asy
   }
 });
 
+test("the long open coat keeps the exposed trouser inseam on both rigs", async () => {
+  const { capture } = await import("./shirt-model.mjs");
+  for (const body of ["Female", "Male"]) {
+    const pants = async top => {
+      const model = await capture({ body, top, bottom: "Bottoms-004" });
+      return model.parts.find(p => p.slot === "Bottoms");
+    };
+    const reference = await pants("Tops-147");
+    const coat = await pants("Tops-Initial_061");
+    const faces = new Set();
+    for (let i = 0; i < coat.tri.length; i += 3)
+      faces.add(coat.tri.subarray(i, i + 3).join(","));
+    const scale = body === "Male" ? 1.17 : 1;
+    let checked = 0;
+    for (let i = 0; i < reference.tri.length; i += 3) {
+      const face = reference.tri.subarray(i, i + 3);
+      if (!face.every(k => {
+        const [x, y, z] = reference.pos.subarray(3 * k, 3 * k + 3);
+        return Math.abs(x) < scale * 0.05 && y > scale * 0.68 && y < scale * 0.78 && z > -0.015 * scale;
+      })) continue;
+      assert.ok(faces.has(face.join(",")), body + " missing inseam " + face);
+      checked++;
+    }
+    assert.ok(checked > 0, body + " inseam samples");
+  }
+});
+
+test("blazer cuffs survive while the inner shirt stays out of the elbow", async () => {
+  const { capture } = await import("./shirt-model.mjs");
+  const { poses, sweep } = await import("./shirt-poses.mjs");
+  const frames = await poses(true);
+  for (const body of ["Female", "Male"]) {
+    const scale = body === "Male" ? 1.17 : 1;
+    const model = await capture({ body, top: "Tops-123", bottom: "Bottoms-004", arms: true });
+    const shirt = model.parts.filter(p => p.slot === "Tops")[2];
+    const span = i => Math.abs(shirt.pos[3 * i]) / scale;
+    assert.ok(shirt.tri.some(i => span(i) > 0.47), body + " cuffs");
+    assert.ok(!shirt.tri.some(i => span(i) > 0.28 && span(i) < 0.39), body + " elbow");
+    sweep(model, frames).forEach((score, i) =>
+      assert.ok(score <= 10, body + " " + frames[i].label + " contact " + score));
+  }
+});
+
 test("the lining in both male tie blazers clears the waistband through a stride", async () => {
   const { capture } = await import("./shirt-model.mjs");
   const { poses, sweep } = await import("./shirt-poses.mjs");
@@ -581,6 +624,31 @@ test("ear color overrides are optional and validated by channel", () => {
   assert.throws(() => validateTraits({ earColors: { shade: "#aaccee" } }));
   assert.throws(() => validateTraits({ earColors: { primary: "blue" } }));
 });
+test("standalone male tank clears the trouser fronts without flaring", async () => {
+  const { capture } = await import("./shirt-model.mjs");
+  const { poses, sweep } = await import("./shirt-poses.mjs");
+  const frames = (await poses()).filter(({ label }) =>
+    ["Bind", "Standing", "Crossed idle", "Walk", "Run"].includes(label),
+  );
+  for (const [bottom, preserveFullBody] of [
+    ["Bottoms-118", false],
+    ["Bottoms-118", true],
+    ["Bottoms-006", false],
+  ]) {
+    const model = await capture({ body: "Male", top: null, bottom, preserveFullBody });
+    const scores = sweep(model, frames);
+    for (const [i, { label }] of frames.entries())
+      assert.equal(scores[i], 0, bottom + " " + label + " frame " + i);
+    const tank = model.parts.find((p) => p.slot === "Tops");
+    let width = 0;
+    for (const i of new Set(tank.tri)) {
+      const y = tank.pos[3 * i + 1];
+      if (y > 0.99 && y < 1.04) width = Math.max(width, Math.abs(tank.pos[3 * i]));
+    }
+    assert.ok(width > 0 && width < 0.18, bottom + " tank hem " + width);
+  }
+});
+
 test("male ribbed tank has a high back, covered straps and an open neckline", async () => {
   const { width, height, data } = decode(await load("pieces/ribbed-tank.png"));
   const alpha = (x, y) =>
@@ -1377,8 +1445,8 @@ test("new male starters keep a white ribbed tank underneath a shirt", () => {
   assert.equal(cutName(catalog.find(r => r.id === "Tops-Initial_051")), "Loose cardigan");
 });
 
-test("retired urban tops fall back without changing other layers or dyes", () => {
-  for (const id of ["Tops-Compression", "Tops-Rib", "Tops-Halter"]) {
+test("retired tops fall back without changing other layers or dyes", () => {
+  for (const id of ["Tops-Compression", "Tops-Rib", "Tops-Halter", "Tops-157"]) {
     assert.ok(!catalog.some(row => row.id === id));
     const p = sculptStarter("Rimor");
     const saved = {
@@ -1387,7 +1455,8 @@ test("retired urban tops fall back without changing other layers or dyes", () =>
       textures: { [id + ".0"]: "old artwork" },
     };
     const next = normalizeOutfit(saved);
-    assert.deepEqual(next.wear, { ...p.wear, Tops: "Tops-Initial_1001" });
+    const fallback = id === "Tops-157" ? "Tops-Initial_050" : "Tops-Initial_1001";
+    assert.deepEqual(next.wear, { ...p.wear, Tops: fallback });
     assert.deepEqual(next.tints, p.tints);
     assert.deepEqual(next.textures, {});
     assert.equal(saved.wear.Tops, id);

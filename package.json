@@ -1,7 +1,7 @@
 {
   "name": "mazat",
   "private": true,
-  "version": "1.1.0",
+  "version": "1.2.0",
   "type": "module",
   "scripts": {
     "dev": "npm run site:dev",
@@ -13,6 +13,7 @@
     "mcp": "node tools/mcp.js",
     "library:check": "node tools/library-lock.mjs",
     "qa:shirts": "node tools/qa-shirts.mjs",
+    "review:shirts": "node tools/shirt-review/start.mjs",
     "site:prepare": "npm run library:check && node site/prepare.mjs",
     "site:dev": "npm run site:prepare && vite site --config site/vite.config.mjs",
     "site:build": "npm run site:prepare && vite build site --config site/vite.config.mjs && node site/metadata.mjs && node site/check.mjs",
@@ -32,6 +33,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "playwright-core": "1.66.1",
     "simple-icons": "^16.41.0",
     "vite": "^7.2.0"
   },

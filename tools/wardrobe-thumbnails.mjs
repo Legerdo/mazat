@@ -1,13 +1,12 @@
 // Run from the project root with Playwright + Chrome available. Pass the
 // piece IDs to render, e.g. node tools/wardrobe-thumbnails.mjs Tops-Bardot hat-patrol
-import { createRequire } from "node:module";
+import { chromium } from "playwright-core";
 import fs from "node:fs";
 import { createServer } from "vite";
 import { sculptStarter } from "../src/catalog.js";
 import { traits } from "../src/traits.js";
 import { compose } from "../src/compose.js";
 import { selectPiece } from "../src/pieces.js";
-const { chromium } = createRequire(import.meta.url)("playwright");
 const load = (file) =>
   new Uint8Array(fs.readFileSync("public/library/" + file));
 const read = (file) =>

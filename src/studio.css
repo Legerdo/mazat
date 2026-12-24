@@ -7,7 +7,7 @@ body:has(#landing:not([hidden])) #settings {
   border: 1px solid #ffedbe73;
   color: #ffebbf;
   margin: 0;
-  margin-inline-end: 3.5vw;
+  margin-inline-end: max(3.5vw, var(--hero-edge));
 }
 #home-actions {
   padding-inline-end: 0;

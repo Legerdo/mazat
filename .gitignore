@@ -4,6 +4,8 @@ dist/
 /recent-characters.json
 /recents.json
 exports/
+# Local wardrobe feedback only. Review screenshots live in RAM.
+/exports/shirt-review/
 site/generated/
 __pycache__/
 .DS_Store
