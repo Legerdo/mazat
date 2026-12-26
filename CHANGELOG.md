@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.0 — Asset tags and improved agent guidance
+
+- Added tags to hair and clothing assets to help agents create characters procedurally.
+- Updated AGENTS.md to help agents choose character styles, body presets and shaders, find fitted assets and verify engine imports.
+
 ## 1.2.0 — Milsim gear, clothing fixes and Anime outlines
 
 - Added milsim uniforms, helmets, body armor, chest rigs, gloves, boots and packs.

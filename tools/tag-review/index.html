@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tag review · Mazat</title>
+  <link rel="icon" href="/logo.svg">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <img width="32" height="32" src="/logo.svg" alt=""><b>Mazat</b><span class="path">Tag review</span>
+    <div class="progress"><label id="count" for="progress"></label><progress id="progress"></progress></div>
+    <span id="save" role="status" title="Tags save to src/asset-tags.json">Loading…</span>
+    <button id="undo" disabled>Undo</button><button class="accent" id="export" disabled>Export all ↓</button>
+  </header>
+  <div class="workspace">
+    <aside aria-label="Review by tag">
+      <h3>Review by tag</h3>
+      <button id="all">All tags</button>
+      <div id="sidebar"></div>
+    </aside>
+    <main>
+      <section class="tools">
+        <div class="filters">
+          <div id="kind" class="segment">
+            <button aria-pressed="true">All</button><button>Hair</button><button>Clothing</button>
+          </div>
+          <select id="category" aria-label="Category"></select>
+          <select id="state" aria-label="Review status">
+            <option>Any status</option><option>To review</option><option>Reviewed</option>
+          </select>
+          <input id="search" type="search" placeholder="Search names or IDs" aria-label="Search names or IDs">
+          <button id="reset">Reset filters</button>
+        </div>
+        <div class="results">
+          <select id="tags" aria-label="Review by tag"></select>
+          <h1 id="title">All assets</h1><span id="total"></span>
+          <div id="mode" class="segment" hidden><button>Tagged</button><button>Missing tag</button></div>
+          <div class="pager">
+            <button id="prev" aria-label="Previous page">‹</button>
+            <span id="page"></span>
+            <button id="next" aria-label="Next page">›</button>
+          </div>
+        </div>
+        <div id="notice" role="alert" hidden></div>
+      </section>
+      <div id="grid"></div>
+    </main>
+  </div>
+  <dialog aria-labelledby="name">
+    <div class="detail">
+      <div class="preview"><img alt="" id="large"></div>
+      <section class="editor">
+        <div class="row"><small id="type"></small><button id="close" aria-label="Close">×</button></div>
+        <h2 id="name"></h2><div id="id"></div>
+        <div id="options"></div>
+        <div class="row"><span id="hint"></span><button id="done"></button></div>
+        <div class="row bottom">
+          <button id="back" aria-label="Previous asset">←</button><button id="forward" aria-label="Next asset">→</button>
+          <button id="revert">Reset edits</button><button class="accent" id="advance">Approve & next</button>
+        </div>
+        <div id="feedback" role="status"></div>
+      </section>
+    </div>
+  </dialog>
+  <script type="module" src="/review.js"></script>
+</body>
+</html>

@@ -132,6 +132,7 @@ for (const required of [
   "launch.py",
   "NOTICES.txt",
   "AGENTS.md",
+  "src/asset-tags.json",
   "tools/create.mjs",
   "tools/pieces.mjs",
   "examples/wardrobe.json",

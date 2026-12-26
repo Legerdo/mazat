@@ -112,6 +112,7 @@ for (const path of [
     "wardrobe",
   ].map((x) => "src/" + x + ".js"),
   "src/wardrobe.json",
+  "src/asset-tags.json",
   "src/shirt-coverage.json",
   "src/hairstyles.json",
   ".agents/skills/create-avatar/SKILL.md",
